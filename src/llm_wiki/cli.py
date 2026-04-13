@@ -1,0 +1,214 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import click
+
+from .context import AppContext
+from .frontmatter import add_field_value, load_page, set_field
+from .indexing import inspect_vault
+from .ingest import ingest_paths
+from .links import add_related_link, backlinks, extract_wikilinks, resolve_page
+from .review import run_review
+from .validation import validate_vault
+from .vault import init_vault, resolve_page_arg
+
+
+def emit(data: object) -> None:
+    click.echo(json.dumps(data, indent=2, sort_keys=True))
+
+
+@click.group(context_settings={"help_option_names": ["-h", "--help"]})
+@click.option(
+    "--vault",
+    type=click.Path(path_type=Path, file_okay=False),
+    envvar="LLM_WIKI_ROOT",
+    default=None,
+    help="Override the target knowledge vault root.",
+)
+@click.pass_context
+def main(ctx: click.Context, vault: Path | None) -> None:
+    """llm-wiki support CLI."""
+
+    ctx.obj = AppContext(vault_option=vault)
+
+
+@main.group()
+def vault() -> None:
+    """Vault operations."""
+
+
+@vault.command("init")
+@click.pass_obj
+def vault_init(app: AppContext) -> None:
+    emit(init_vault(app.vault_path()))
+
+
+@main.group()
+def ingest() -> None:
+    """Ingest operations."""
+
+
+@ingest.command("add")
+@click.argument("paths", nargs=-1, type=click.Path(path_type=Path, exists=True, dir_okay=False))
+@click.pass_obj
+def ingest_add(app: AppContext, paths: tuple[Path, ...]) -> None:
+    vault = app.existing_vault()
+    try:
+        emit(ingest_paths(vault, list(paths)))
+    except (FileNotFoundError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+@main.group()
+def meta() -> None:
+    """Frontmatter operations."""
+
+
+@meta.command("get")
+@click.argument("file", type=str)
+@click.argument("field", type=str)
+@click.pass_obj
+def meta_get(app: AppContext, file: str, field: str) -> None:
+    try:
+        page = load_page(resolve_page_arg(app.existing_vault(), file))
+        emit({"file": str(page.path), "field": field, "value": page.metadata.get(field)})
+    except FileNotFoundError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+@meta.command("set")
+@click.argument("file", type=str)
+@click.argument("field", type=str)
+@click.argument("value", type=str)
+@click.pass_obj
+def meta_set(app: AppContext, file: str, field: str, value: str) -> None:
+    try:
+        page = load_page(resolve_page_arg(app.existing_vault(), file))
+        stored = set_field(page, field, value)
+        page.write()
+        emit({"file": str(page.path), "field": field, "value": stored})
+    except (FileNotFoundError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+@meta.command("add")
+@click.argument("file", type=str)
+@click.argument("field", type=str)
+@click.argument("value", type=str)
+@click.pass_obj
+def meta_add(app: AppContext, file: str, field: str, value: str) -> None:
+    try:
+        page = load_page(resolve_page_arg(app.existing_vault(), file))
+        stored = add_field_value(page, field, value)
+        page.write()
+        emit({"file": str(page.path), "field": field, "value": stored})
+    except (FileNotFoundError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+@main.group()
+def page() -> None:
+    """Page operations."""
+
+
+@page.command("resolve")
+@click.argument("id_or_alias", type=str)
+@click.pass_obj
+def page_resolve(app: AppContext, id_or_alias: str) -> None:
+    try:
+        emit(resolve_page(app.existing_vault(), id_or_alias))
+    except LookupError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+@main.group()
+def links() -> None:
+    """Link operations."""
+
+
+@links.command("extract")
+@click.argument("file", type=str)
+@click.pass_obj
+def links_extract(app: AppContext, file: str) -> None:
+    try:
+        page = load_page(resolve_page_arg(app.existing_vault(), file))
+        emit(
+            {
+                "file": str(page.path),
+                "links": [
+                    {
+                        "target": link.target,
+                        "anchor": link.anchor,
+                        "label": link.label,
+                        "line": link.line,
+                        "raw": link.raw,
+                    }
+                    for link in extract_wikilinks(page.body)
+                ],
+            }
+        )
+    except FileNotFoundError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+@links.command("backlinks")
+@click.argument("page_id", type=str)
+@click.pass_obj
+def links_backlinks(app: AppContext, page_id: str) -> None:
+    emit({"page_id": page_id, "backlinks": backlinks(app.existing_vault(), page_id)})
+
+
+@links.command("add-related")
+@click.argument("file", type=str)
+@click.argument("target_id", type=str)
+@click.option("--label", default=None, help="Optional display label.")
+@click.option("--note", default=None, help="Optional note appended to the bullet.")
+@click.pass_obj
+def links_add_related(app: AppContext, file: str, target_id: str, label: str | None, note: str | None) -> None:
+    vault = app.existing_vault()
+    try:
+        emit(add_related_link(vault, resolve_page_arg(vault, file), target_id, label=label, note=note))
+    except (FileNotFoundError, LookupError) as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+@main.group()
+def index() -> None:
+    """Index inspection operations."""
+
+
+@index.command("inspect")
+@click.pass_obj
+def index_inspect(app: AppContext) -> None:
+    emit(inspect_vault(app.existing_vault()))
+
+
+@main.group()
+def validate() -> None:
+    """Validation operations."""
+
+
+@validate.command("run")
+@click.pass_obj
+def validate_run(app: AppContext) -> None:
+    report = validate_vault(app.existing_vault())
+    emit(report)
+    if not report["ok"]:
+        raise SystemExit(1)
+
+
+@main.group()
+def review() -> None:
+    """Deep review operations."""
+
+
+@review.command("run")
+@click.option("--apply/--no-apply", default=False, help="Apply safe structural fixes during review.")
+@click.pass_obj
+def review_run(app: AppContext, apply: bool) -> None:
+    try:
+        emit(run_review(app.existing_vault(), apply_changes=apply))
+    except RuntimeError as exc:
+        raise click.ClickException(str(exc)) from exc

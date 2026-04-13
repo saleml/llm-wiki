@@ -1,0 +1,10 @@
+interface:
+  display_name: "LLM Wiki"
+  short_description: "Consult and maintain a pluggable wiki vault"
+  default_prompt: "Use $llm-wiki to consult or maintain a pluggable knowledge vault for this task."
+
+environment:
+  LLM_WIKI_ROOT: "/Users/kirill.dubovikov/Documents/llm-wiki"
+
+policy:
+  allow_implicit_invocation: true
