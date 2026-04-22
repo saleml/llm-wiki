@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from .frontmatter import ensure_required_metadata, load_page
-from .links import extract_wikilinks, resolve_page
+from .links import extract_wikilinks
 from .markdown import has_section
 from .vault import RESERVED_DIRS, RESERVED_FILES, all_markdown_files, canonical_markdown_files
 
@@ -23,12 +23,18 @@ def validate_vault(vault: Path) -> dict[str, Any]:
     id_counter: Counter[str] = Counter()
     title_counter: Counter[str] = Counter()
     page_records: list[tuple[Path, str, str]] = []
+    known_refs: set[str] = set()
     for path in canonical_markdown_files(vault):
         page = load_page(path)
         page_id = str(page.metadata.get("id", "")).strip()
         title = str(page.metadata.get("title", "")).strip()
         if page_id:
             id_counter.update([page_id])
+            known_refs.add(page_id.lower())
+        aliases = page.metadata.get("aliases") or []
+        if isinstance(aliases, list):
+            for alias in aliases:
+                known_refs.add(str(alias).lower())
         if title:
             title_counter.update([title.lower()])
         page_records.append((path, page_id, title))
@@ -107,9 +113,7 @@ def validate_vault(vault: Path) -> dict[str, Any]:
     for path in all_markdown_files(vault):
         page = load_page(path)
         for link in extract_wikilinks(page.body):
-            try:
-                resolve_page(vault, link.target)
-            except LookupError:
+            if link.target.lower() not in known_refs:
                 findings.append(
                     {
                         "severity": "error",
