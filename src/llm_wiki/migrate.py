@@ -79,10 +79,6 @@ def plan_page(page: MarkdownPage, path: Path) -> list[dict[str, Any]]:
     if not page.metadata.get("title"):
         actions.append({"kind": "add_title", "value": derive_title(page, path)})
 
-    rewrites = plan_tag_rewrites(page.metadata.get("tags"))
-    if rewrites:
-        actions.append({"kind": "rewrite_tags", "value": rewrites})
-
     description = str(page.metadata.get("description") or "").strip()
     if description and not has_section(page.body, "Summary"):
         actions.append({"kind": "populate_summary", "value": description})
@@ -97,14 +93,6 @@ def apply_actions(page: MarkdownPage, actions: list[dict[str, Any]]) -> None:
             page.metadata["id"] = action["value"]
         elif kind == "add_title":
             page.metadata["title"] = action["value"]
-        elif kind == "rewrite_tags":
-            rewrites: list[tuple[str, str]] = action["value"]
-            mapping = dict(rewrites)
-            new_tags: list[Any] = []
-            for tag in page.metadata.get("tags") or []:
-                s = str(tag)
-                new_tags.append(mapping.get(s, tag))
-            page.metadata["tags"] = new_tags
         elif kind == "populate_summary":
             page.body, _ = ensure_section(page.body, "Summary", action["value"])
 
@@ -146,16 +134,3 @@ def first_sentence(text: str) -> str:
     return text[:120].strip()
 
 
-def plan_tag_rewrites(tags: Any) -> list[tuple[str, str]]:
-    if not isinstance(tags, list):
-        return []
-    rewrites: list[tuple[str, str]] = []
-    for tag in tags:
-        s = str(tag)
-        if ":" in s:
-            continue
-        if "/" not in s:
-            continue
-        new_s = s.replace("/", ":", 1)
-        rewrites.append((s, new_s))
-    return rewrites

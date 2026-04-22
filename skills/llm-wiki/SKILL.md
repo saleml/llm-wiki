@@ -50,9 +50,11 @@ Canonical pages require flat YAML frontmatter with at least:
 ---
 id: "kg/graph-review"
 title: "Graph Review"
-tags: ["topic:kg", "kind:concept", "status:canonical"]
+tags: ["topic/kg", "kind/concept", "status/canonical"]
 ---
 ```
+
+Typed tags may use either `prefix/value` (Obsidian-native; renders as nested tags in Obsidian's tag pane) or `prefix:value` — both are accepted by the validator. Prefer `prefix/value` when the vault is viewed in Obsidian, since colons make tags unclickable there.
 
 Recommended additional fields:
 

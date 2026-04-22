@@ -54,7 +54,7 @@ def validate_vault(vault: Path) -> dict[str, Any]:
                 }
             )
         elif isinstance(tags, list):
-            bad_tags = [tag for tag in tags if ":" not in str(tag)]
+            bad_tags = [tag for tag in tags if ":" not in str(tag) and "/" not in str(tag)]
             if bad_tags:
                 findings.append(
                     {

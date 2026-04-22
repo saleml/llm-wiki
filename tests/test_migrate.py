@@ -84,8 +84,8 @@ def test_migrate_notion_dry_run_reports_actions(tmp_path: Path) -> None:
     assert any("raw-subpage.md" in entry for entry in payload["skipped_no_frontmatter"])
 
     by_path = {entry["path"]: entry["actions"] for entry in payload["migrated"]}
-    assert set(by_path["bayesian-gflownets.md"]) == {"add_id", "add_title", "rewrite_tags", "populate_summary"}
-    assert set(by_path["bayesian-intro.md"]) == {"add_id", "add_title", "rewrite_tags", "populate_summary"}
+    assert set(by_path["bayesian-gflownets.md"]) == {"add_id", "add_title", "populate_summary"}
+    assert set(by_path["bayesian-intro.md"]) == {"add_id", "add_title", "populate_summary"}
     assert "populate_summary" not in by_path["misc.md"]
 
     # dry-run must not touch files
@@ -106,8 +106,9 @@ def test_migrate_notion_apply_transforms_pages(tmp_path: Path) -> None:
     page_a = load_page(tmp_path / "bayesian-gflownets.md")
     assert page_a.metadata["id"] == "bayesian-gflownets"
     assert page_a.metadata["title"] == "Bayesian GFlowNets"
+    # Tags are left in their original Obsidian-native `prefix/value` form.
     assert sorted(page_a.metadata["tags"]) == sorted(
-        ["type:research-idea", "topic:gflownets", "topic:bayesian", "status:active"]
+        ["type/research-idea", "topic/gflownets", "topic/bayesian", "status/active"]
     )
     assert "## Summary" in page_a.body
     assert "Epistemic uncertainty in GFlowNets" in page_a.body
