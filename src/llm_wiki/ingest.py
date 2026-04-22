@@ -9,7 +9,8 @@ from typing import Any
 from .shell import which
 from .vault import append_log, unique_source_path
 
-SUPPORTED_SUFFIXES = {".md", ".txt", ".tex"}
+SUPPORTED_SUFFIXES = {".md", ".txt", ".tex", ".pdf", ".html", ".htm"}
+EXTRACTED_SUFFIXES = {".tex", ".pdf", ".html", ".htm"}
 
 
 def ingest_paths(vault: Path, paths: list[Path]) -> dict[str, Any]:
@@ -33,8 +34,9 @@ def ingest_paths(vault: Path, paths: list[Path]) -> dict[str, Any]:
             "suggested_title": guess_title(source),
         }
 
-        if source.suffix.lower() == ".tex":
-            extracted = extract_tex(source)
+        suffix = source.suffix.lower()
+        if suffix in EXTRACTED_SUFFIXES:
+            extracted = extract_text(source)
             extracted_path = stored_path.with_suffix(".extracted.txt")
             extracted_path.write_text(extracted, encoding="utf-8")
             record["extracted_text_path"] = str(extracted_path.relative_to(vault))
@@ -74,6 +76,17 @@ def excerpt(text: str, length: int = 280) -> str:
     return collapsed[: length - 3] + "..."
 
 
+def extract_text(source: Path) -> str:
+    suffix = source.suffix.lower()
+    if suffix == ".tex":
+        return extract_tex(source)
+    if suffix == ".pdf":
+        return extract_pdf(source)
+    if suffix in {".html", ".htm"}:
+        return extract_html(source)
+    raise ValueError(f"No extractor for suffix: {suffix}")
+
+
 def extract_tex(source: Path) -> str:
     if which("detex"):
         result = subprocess.run(["detex", str(source)], capture_output=True, text=True, check=True)
@@ -87,3 +100,25 @@ def fallback_detex(raw: str) -> str:
     for pattern in (r"\\begin\{.*?\}", r"\\end\{.*?\}", r"\\[a-zA-Z]+\*?(?:\[[^\]]*\])?(?:\{[^}]*\})?"):
         stripped = __import__("re").sub(pattern, " ", stripped)
     return " ".join(stripped.split())
+
+
+def extract_pdf(source: Path) -> str:
+    from pypdf import PdfReader
+
+    reader = PdfReader(str(source))
+    pages: list[str] = []
+    for page in reader.pages:
+        text = page.extract_text() or ""
+        if text.strip():
+            pages.append(text.strip())
+    return "\n\n".join(pages)
+
+
+def extract_html(source: Path) -> str:
+    import html2text
+
+    converter = html2text.HTML2Text()
+    converter.ignore_images = True
+    converter.body_width = 0
+    raw = source.read_text(encoding="utf-8", errors="ignore")
+    return converter.handle(raw).strip()

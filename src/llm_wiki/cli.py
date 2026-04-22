@@ -10,6 +10,7 @@ from .frontmatter import add_field_value, load_page, set_field
 from .indexing import inspect_vault
 from .ingest import ingest_paths
 from .links import add_related_link, backlinks, extract_wikilinks, resolve_page
+from .migrate import migrate_notion
 from .review import run_review
 from .validation import validate_vault
 from .vault import init_vault, resolve_page_arg
@@ -197,6 +198,18 @@ def validate_run(app: AppContext) -> None:
     emit(report)
     if not report["ok"]:
         raise SystemExit(1)
+
+
+@main.group()
+def migrate() -> None:
+    """One-shot migration helpers."""
+
+
+@migrate.command("notion")
+@click.option("--apply/--no-apply", default=False, help="Write changes (default is dry-run).")
+@click.pass_obj
+def migrate_notion_cmd(app: AppContext, apply: bool) -> None:
+    emit(migrate_notion(app.existing_vault(), apply_changes=apply))
 
 
 @main.group()
