@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Review ingest · llm-wiki{% endblock %}
+{% block content %}
+<h2 class="text-2xl font-semibold mb-1">Review ingest plan</h2>
+<p class="text-sm text-gray-500 mb-4">{{ job.source_root }}</p>
+
+{% set plan = job.result.records if job.result else {} %}
+
+<form method="post" action="/ingest/{{ job.id }}/apply" class="space-y-4">
+  <div class="flex items-center gap-3 text-sm">
+    <button class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 rounded font-medium">
+      Apply — write canonical pages
+    </button>
+    <label class="flex items-center gap-2 text-xs text-gray-400">
+      <input id="toggle-all" type="checkbox" checked onclick="document.querySelectorAll('input.selected-box').forEach(c=>c.checked=this.checked)">
+      include all
+    </label>
+    <span class="text-xs text-gray-500">
+      {{ job.result.planned_count if job.result else 0 }} pages planned
+      · {{ job.result.skipped_pure_index_count if job.result else 0 }} skipped
+      · {{ job.result.error_count if job.result else 0 }} errors
+    </span>
+  </div>
+
+  <div class="text-xs text-gray-500 mb-2">
+    Click a row's inputs to edit the suggested frontmatter before writing.
+    Uncheck a row to skip it from this apply (plan is kept for later).
+  </div>
+
+  <div class="space-y-3">
+    {% for source_key, rec in plan.items() %}
+      {% set skipped = rec.get('skipped_reason') %}
+      {% set sug = rec.get('suggestion') or {} %}
+      {% set is_hub = rec.get('is_hub') %}
+      {% if skipped %}
+      <div class="p-3 bg-gray-900/60 border border-gray-800 rounded text-xs text-gray-500">
+        <span class="font-mono break-all">{{ source_key }}</span>
+        · <span class="text-yellow-500">skipped: {{ skipped }}</span>
+      </div>
+      {% else %}
+      <details class="bg-gray-900 border border-gray-800 rounded">
+        <summary class="cursor-pointer px-3 py-2 flex items-center gap-2 text-sm">
+          <input type="checkbox" name="source[{{ source_key }}][selected]" value="on" class="selected-box" checked>
+          <span class="font-mono text-xs break-all flex-1">{{ source_key }}</span>
+          {% if is_hub %}<span class="text-[10px] px-1.5 py-0.5 bg-indigo-900 text-indigo-200 rounded">HUB</span>{% endif %}
+          <span class="text-xs text-gray-400">→</span>
+          <span class="text-sm text-gray-100">{{ sug.get('title', rec.get('target_id', '—')) }}</span>
+        </summary>
+        <div class="px-3 py-3 border-t border-gray-800 grid grid-cols-2 gap-3 text-sm">
+          <label class="col-span-1">
+            <span class="block text-xs text-gray-400 mb-1">id (kebab-case)</span>
+            <input name="source[{{ source_key }}][filename]"
+                   value="{{ rec.get('target_id', sug.get('filename', '')) }}"
+                   class="w-full bg-gray-950 border border-gray-700 rounded px-2 py-1 font-mono text-xs">
+          </label>
+          <label class="col-span-1">
+            <span class="block text-xs text-gray-400 mb-1">title</span>
+            <input name="source[{{ source_key }}][title]"
+                   value="{{ sug.get('title', '') }}"
+                   class="w-full bg-gray-950 border border-gray-700 rounded px-2 py-1 text-sm">
+          </label>
+          <label class="col-span-2">
+            <span class="block text-xs text-gray-400 mb-1">description (one line)</span>
+            <input name="source[{{ source_key }}][description]"
+                   value="{{ sug.get('description', '') }}"
+                   class="w-full bg-gray-950 border border-gray-700 rounded px-2 py-1 text-sm">
+          </label>
+          <label class="col-span-2">
+            <span class="block text-xs text-gray-400 mb-1">tags (comma-separated)</span>
+            <input name="source[{{ source_key }}][tags]"
+                   value="{{ sug.get('tags', []) | join(', ') }}"
+                   class="w-full bg-gray-950 border border-gray-700 rounded px-2 py-1 text-xs font-mono">
+          </label>
+          <label class="col-span-2">
+            <span class="block text-xs text-gray-400 mb-1">## Summary</span>
+            <textarea name="source[{{ source_key }}][summary]" rows="3"
+                      class="w-full bg-gray-950 border border-gray-700 rounded px-2 py-1 text-sm">{{ sug.get('summary', '') }}</textarea>
+          </label>
+          <div class="col-span-2 text-xs text-gray-500">
+            notion_path: <span class="font-mono">{{ rec.get('notion_path', '') }}</span>
+            {% if rec.get('csv_attached') %} · csv: <span class="font-mono">{{ rec.get('csv_attached') }}</span>{% endif %}
+          </div>
+        </div>
+      </details>
+      {% endif %}
+    {% endfor %}
+  </div>
+</form>
+{% endblock %}

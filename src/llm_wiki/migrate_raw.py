@@ -481,7 +481,7 @@ def migrate_notion_raw(
     if apply_changes:
         parent_map = _build_parent_map(source_root, all_files)
         for source_key, entry in plan.items():
-            if entry.get("skipped"):
+            if entry.get("skipped") or entry.get("user_skipped"):
                 continue
             existing = records.get(source_key, {})
             if existing.get("output_path"):

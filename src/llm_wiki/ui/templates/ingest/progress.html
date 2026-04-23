@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Planning · llm-wiki{% endblock %}
+{% block content %}
+<h2 class="text-2xl font-semibold mb-1">Planning ingest</h2>
+<p class="text-sm text-gray-500 mb-6">{{ job.source_root }}</p>
+
+{% include "ingest/_progress.html" %}
+
+<p class="mt-6 text-xs text-gray-500">
+  Each file needs one Claude call. For a typical ~700-page Notion export this
+  phase takes 10–20 minutes. The plan is persisted after every page so a
+  browser reload or server restart resumes cleanly.
+</p>
+{% endblock %}

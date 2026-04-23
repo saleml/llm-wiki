@@ -36,7 +36,9 @@ def create_app(vault: Path, client_factory=None) -> FastAPI:
     we fall back to ``llm_wiki.llm.build_anthropic_client``.
     """
 
+    from .jobs import JobRegistry
     from .routes.home import router as home_router
+    from .routes.ingest import router as ingest_router
 
     templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
 
@@ -48,8 +50,10 @@ def create_app(vault: Path, client_factory=None) -> FastAPI:
     app.state.vault = Path(vault).resolve()
     app.state.templates = templates
     app.state.client_factory = client_factory
+    app.state.jobs = JobRegistry()
 
     app.include_router(home_router)
+    app.include_router(ingest_router)
     return app
 
 

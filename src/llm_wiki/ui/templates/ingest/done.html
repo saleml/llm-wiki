@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Ingest done · llm-wiki{% endblock %}
+{% block content %}
+<h2 class="text-2xl font-semibold mb-1">Ingest complete</h2>
+<p class="text-sm text-gray-500 mb-6">{{ job.source_root }}</p>
+
+<div class="grid grid-cols-4 gap-3 mb-6">
+  <div class="p-4 bg-gray-900 border border-gray-800 rounded">
+    <div class="text-xs text-gray-500 uppercase">written</div>
+    <div class="text-2xl">{{ job.result.processed_count if job.result else 0 }}</div>
+  </div>
+  <div class="p-4 bg-gray-900 border border-gray-800 rounded">
+    <div class="text-xs text-gray-500 uppercase">skipped</div>
+    <div class="text-2xl">{{ job.result.skipped_pure_index_count if job.result else 0 }}</div>
+  </div>
+  <div class="p-4 bg-gray-900 border border-gray-800 rounded">
+    <div class="text-xs text-gray-500 uppercase">errors</div>
+    <div class="text-2xl {% if job.result and job.result.error_count %}text-red-400{% endif %}">
+      {{ job.result.error_count if job.result else 0 }}
+    </div>
+  </div>
+  <div class="p-4 bg-gray-900 border border-gray-800 rounded">
+    <div class="text-xs text-gray-500 uppercase">standalone assets</div>
+    <div class="text-2xl">{{ job.result.standalone_assets | length if job.result else 0 }}</div>
+  </div>
+</div>
+
+<p class="text-sm"><a href="/" class="text-indigo-400 hover:underline">← back to home</a></p>
+{% endblock %}
