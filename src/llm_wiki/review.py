@@ -8,7 +8,7 @@ from typing import Any
 from .frontmatter import ensure_required_metadata, load_page, normalize_metadata
 from .gitops import checkpoint, is_git_repo
 from .indexing import inspect_vault
-from .links import extract_wikilinks, link_graph
+from .links import extract_wikilinks
 from .markdown import (
     append_to_section,
     ensure_section,
@@ -70,24 +70,27 @@ def run_review(vault: Path, apply_changes: bool) -> dict[str, Any]:
 
 def apply_review_fixes(vault: Path) -> list[ReviewAction]:
     pages = canonical_markdown_files(vault)
-    graph = link_graph(vault)
+    loaded = [(path, load_page(path)) for path in pages]
+
     metadata_by_id: dict[str, dict[str, Any]] = {}
     path_by_id: dict[str, Path] = {}
-    for path in pages:
-        page = load_page(path)
+    for path, page in loaded:
         page_id = str(page.metadata.get("id", "")).strip()
         if page_id:
             metadata_by_id[page_id] = page.metadata
             path_by_id[page_id] = path
 
     topic_tags_by_id = {
-        page_id: {tag for tag in (metadata.get("tags") or []) if str(tag).startswith("topic:")}
+        page_id: {
+            tag
+            for tag in (metadata.get("tags") or [])
+            if str(tag).startswith(("topic:", "topic/"))
+        }
         for page_id, metadata in metadata_by_id.items()
     }
 
     actions: list[ReviewAction] = []
-    for path in pages:
-        page = load_page(path)
+    for path, page in loaded:
         changed = False
         page_actions: list[ReviewAction] = []
         relative = str(path.relative_to(vault))
