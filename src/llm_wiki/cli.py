@@ -255,9 +255,16 @@ def validate() -> None:
 
 
 @validate.command("run")
+@click.option(
+    "--stale-days",
+    type=int,
+    default=None,
+    help="Days since last update after which `coverage: low` pages are flagged as stale. "
+    "Default reads LLM_WIKI_STALE_DAYS env var or 30.",
+)
 @click.pass_obj
-def validate_run(app: AppContext) -> None:
-    report = validate_vault(app.existing_vault())
+def validate_run(app: AppContext, stale_days: int | None) -> None:
+    report = validate_vault(app.existing_vault(), stale_days=stale_days)
     emit(report)
     if not report["ok"]:
         raise SystemExit(1)
