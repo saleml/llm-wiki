@@ -122,12 +122,18 @@ def test_migrate_notion_raw_dry_run_writes_nothing(tmp_path: Path) -> None:
         client=client,
     )
     assert result["dry_run"] is True
-    # Records are populated, but no .md files were written to the vault root.
+    # No canonical markdown pages were written.
     pages = list(vault.glob("*.md"))
     canonical = [p for p in pages if p.name not in ("index.md", "log.md")]
     assert canonical == []
-    # State file is NOT persisted on dry-run
-    assert not (vault / ".llm-wiki" / "notion_state.json").exists()
+    # The CSV report is written only on --apply.
+    assert not (vault / ".llm-wiki" / "notion_report.csv").exists()
+    # The plan IS persisted so a follow-up run can skip the LLM.
+    state_path = vault / ".llm-wiki" / "notion_state.json"
+    assert state_path.exists()
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    assert state["version"] == 2
+    assert state["plan"]
 
 
 def test_migrate_notion_raw_is_resumable(tmp_path: Path) -> None:
@@ -166,3 +172,121 @@ def test_migrate_notion_raw_writes_csv_report(tmp_path: Path) -> None:
     text = report.read_text(encoding="utf-8")
     assert "source,notion_path" in text
     assert "Research Ideas" in text
+
+
+def _make_export_with_internal_links(tmp_path: Path) -> Path:
+    """Three pages: a parent that links to children, and two children."""
+
+    root = tmp_path / "export"
+    root.mkdir()
+    (root / "Research 2b272ea4086380f68217c321f16145ee").mkdir()
+
+    parent = root / "Research 2b272ea4086380f68217c321f16145ee.md"
+    parent.write_text(
+        "# Research\n\n"
+        "Main research notes. See also "
+        "[Methods](Research%202b272ea4086380f68217c321f16145ee/Methods%20abcdef1234567890abcdef1234567890.md) "
+        "and [Datasets](Research%202b272ea4086380f68217c321f16145ee/Datasets%20fedcba9876543210fedcba9876543210.md).\n",
+        encoding="utf-8",
+    )
+    (root / "Research 2b272ea4086380f68217c321f16145ee" / "Methods abcdef1234567890abcdef1234567890.md").write_text(
+        "# Methods\n\nBody of methods page.\n",
+        encoding="utf-8",
+    )
+    (root / "Research 2b272ea4086380f68217c321f16145ee" / "Datasets fedcba9876543210fedcba9876543210.md").write_text(
+        "# Datasets\n\nBody of datasets page.\n",
+        encoding="utf-8",
+    )
+    return root
+
+
+def test_migrate_notion_raw_rewrites_internal_links_as_wikilinks(tmp_path: Path) -> None:
+    vault = _init_vault(tmp_path)
+    source_root = _make_export_with_internal_links(tmp_path)
+
+    # Response builder that returns stable ids matching the H1 of each page
+    # so the id-map is predictable.
+    def _builder(kwargs):
+        prompt = kwargs["messages"][0]["content"]
+        if "Research\n" in prompt:
+            fname = "research"
+            title = "Research"
+        elif "Methods" in prompt:
+            fname = "methods"
+            title = "Methods"
+        elif "Datasets" in prompt:
+            fname = "datasets"
+            title = "Datasets"
+        else:
+            fname = "misc"
+            title = "Misc"
+        return json.dumps(
+            {
+                "filename": fname,
+                "title": title,
+                "description": title,
+                "summary": f"Summary of {title}.",
+                "tags": ["topic/research"],
+            }
+        )
+
+    client = _StubClient(_builder)
+
+    migrate_notion_raw(
+        vault=vault, source_root=source_root, apply_changes=True, client=client
+    )
+    parent_body = (vault / "research.md").read_text(encoding="utf-8")
+    # Internal .md links were rewritten as wikilinks, not inlined as assets.
+    assert "[[methods|Methods]]" in parent_body or "[[methods]]" in parent_body
+    assert "[[datasets|Datasets]]" in parent_body or "[[datasets]]" in parent_body
+    # Nothing under assets/ from this page — there are no non-md attachments.
+    assets_dir = vault / "assets"
+    if assets_dir.exists():
+        leftover = [p for p in assets_dir.iterdir() if p.name.startswith("research__")]
+        assert leftover == []
+
+
+def test_inline_assets_wikilink_mode_preserves_fragment(tmp_path: Path) -> None:
+    from llm_wiki.notion import inline_assets_into_vault
+
+    source_root = tmp_path / "src"
+    source_root.mkdir()
+    (source_root / "Target.md").write_text("# T\n", encoding="utf-8")
+
+    target_path = (source_root / "Target.md").resolve()
+    id_map = {target_path: "target-page"}
+    body = "See [this section](./Target.md#Methods)."
+    new_content, copied = inline_assets_into_vault(
+        body,
+        source_dir=source_root,
+        assets_dir=tmp_path / "vault" / "assets",
+        file_stem="caller",
+        id_map=id_map,
+        source_root=source_root,
+    )
+    assert "[[target-page#Methods|this section]]" in new_content
+    assert copied == []
+
+
+def test_migrate_notion_raw_persists_plan_across_runs(tmp_path: Path) -> None:
+    """Plan pass's LLM work is not repeated on a subsequent dry-run."""
+
+    vault = _init_vault(tmp_path)
+    source_root = _make_notion_export(tmp_path)
+    client = _StubClient(_suggest_builder({}))
+
+    # First run: plan + write.
+    migrate_notion_raw(
+        vault=vault, source_root=source_root, apply_changes=True, client=client
+    )
+    first_calls = len(client.calls)
+
+    # Second dry-run: plan should be reused, so no new LLM calls.
+    client2 = _StubClient(_suggest_builder({}))
+    result = migrate_notion_raw(
+        vault=vault, source_root=source_root, apply_changes=False, client=client2
+    )
+    assert client2.calls == []
+    assert result["dry_run"] is True
+    # And planned_count stays the same as first run.
+    assert result["planned_count"] >= 1

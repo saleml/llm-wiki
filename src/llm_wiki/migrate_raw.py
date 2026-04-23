@@ -1,35 +1,31 @@
-"""Raw Notion export migration.
+"""Raw Notion export migration (two-pass).
 
-Walks an unzipped "Notion Markdown & CSV" export, classifies each page,
-merges sibling database CSVs, rewrites inline assets into the vault's
-``assets/`` folder, calls the LLM for a structured suggestion, and writes
-the resulting canonical page. Resumable: progress is persisted to
-``<vault>/.llm-wiki/notion_state.json``.
+Pass 1 ("plan"): walks the export, classifies each page, attaches sibling
+database CSVs, and asks the LLM for a Suggestion. Builds a
+``source → canonical_id`` map so wikilinks can be resolved before any
+file is written.
 
-Designed for both CLI-driven one-shot migrations and UI-driven per-page
-review (the UI reads the same dry-run report and lets the user edit
-suggestions before writing).
+Pass 2 ("write", only when ``apply_changes`` is True): re-reads each
+planned page, rewrites internal ``.md`` / ``.csv`` references as
+``[[wikilink]]``s (using the id map built in pass 1), inlines remaining
+relative paths into ``<vault>/assets/``, and writes the canonical page.
+
+Both passes are resumable: plan results are persisted in
+``<vault>/.llm-wiki/notion_state.json`` so a crashed run can restart
+without re-spending LLM tokens.
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
-import os
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
 from .frontmatter import render_markdown
-from .llm import (
-    Suggestion,
-    TaxonomyHint,
-    load_taxonomy,
-    suggest_page,
-)
+from .llm import Suggestion, TaxonomyHint, load_taxonomy, suggest_page
 from .notion import (
-    PageClassification,
     attach_database_csv,
     classify_page,
     collect_unreferenced_assets,
@@ -39,25 +35,13 @@ from .notion import (
     unique_path,
 )
 from .vault import append_log
+import os
 
 
 STATE_FILE = "notion_state.json"
 REPORT_FILE = "notion_report.csv"
 STATE_DIR = ".llm-wiki"
-
-
-@dataclass
-class MigrationRecord:
-    source: str
-    notion_path: str
-    classification: str
-    nav_ratio: float
-    skipped_reason: str | None
-    suggestion: dict[str, Any] | None
-    output_path: str | None
-    csv_attached: str | None
-    assets_copied: list[str]
-    error: str | None = None
+STATE_VERSION = 2  # bump when the state-file shape changes incompatibly
 
 
 def _state_path(vault: Path) -> Path:
@@ -67,62 +51,23 @@ def _state_path(vault: Path) -> Path:
 def load_state(vault: Path) -> dict[str, Any]:
     path = _state_path(vault)
     if not path.exists():
-        return {"done": [], "records": []}
+        return {"version": STATE_VERSION, "plan": {}, "records": {}}
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError:
-        return {"done": [], "records": []}
+        return {"version": STATE_VERSION, "plan": {}, "records": {}}
+    if data.get("version") != STATE_VERSION:
+        return {"version": STATE_VERSION, "plan": {}, "records": {}}
+    data.setdefault("plan", {})
+    data.setdefault("records", {})
+    return data
 
 
 def save_state(vault: Path, state: dict[str, Any]) -> None:
     path = _state_path(vault)
     path.parent.mkdir(parents=True, exist_ok=True)
+    state["version"] = STATE_VERSION
     path.write_text(json.dumps(state, indent=2), encoding="utf-8")
-
-
-def _write_csv_report(vault: Path, records: list[MigrationRecord]) -> Path:
-    import csv as _csv
-
-    path = vault / STATE_DIR / REPORT_FILE
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fields = [
-        "source",
-        "notion_path",
-        "classification",
-        "nav_ratio",
-        "skipped_reason",
-        "output_path",
-        "csv_attached",
-        "assets_copied",
-        "error",
-        "suggested_filename",
-        "suggested_title",
-        "suggested_description",
-        "suggested_tags",
-    ]
-    with path.open("w", newline="", encoding="utf-8") as fh:
-        w = _csv.DictWriter(fh, fieldnames=fields)
-        w.writeheader()
-        for rec in records:
-            sug = rec.suggestion or {}
-            w.writerow(
-                {
-                    "source": rec.source,
-                    "notion_path": rec.notion_path,
-                    "classification": rec.classification,
-                    "nav_ratio": f"{rec.nav_ratio:.2f}",
-                    "skipped_reason": rec.skipped_reason or "",
-                    "output_path": rec.output_path or "",
-                    "csv_attached": rec.csv_attached or "",
-                    "assets_copied": ",".join(rec.assets_copied),
-                    "error": rec.error or "",
-                    "suggested_filename": sug.get("filename", ""),
-                    "suggested_title": sug.get("title", ""),
-                    "suggested_description": sug.get("description", ""),
-                    "suggested_tags": ",".join(sug.get("tags", []) or []),
-                }
-            )
-    return path
 
 
 def _iter_markdown(source_root: Path) -> list[Path]:
@@ -135,41 +80,85 @@ def _iter_markdown(source_root: Path) -> list[Path]:
     return files
 
 
+def _write_csv_report(vault: Path, records: dict[str, dict[str, Any]]) -> Path:
+    import csv as _csv
+
+    path = vault / STATE_DIR / REPORT_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fields = [
+        "source",
+        "notion_path",
+        "classification",
+        "nav_ratio",
+        "skipped_reason",
+        "target_id",
+        "output_path",
+        "csv_attached",
+        "assets_copied",
+        "error",
+        "suggested_filename",
+        "suggested_title",
+        "suggested_description",
+        "suggested_tags",
+    ]
+    with path.open("w", newline="", encoding="utf-8") as fh:
+        w = _csv.DictWriter(fh, fieldnames=fields)
+        w.writeheader()
+        for source_key, rec in records.items():
+            sug = rec.get("suggestion") or {}
+            w.writerow(
+                {
+                    "source": source_key,
+                    "notion_path": rec.get("notion_path", ""),
+                    "classification": rec.get("classification", ""),
+                    "nav_ratio": f"{rec.get('nav_ratio', 0):.2f}",
+                    "skipped_reason": rec.get("skipped_reason") or "",
+                    "target_id": rec.get("target_id") or "",
+                    "output_path": rec.get("output_path") or "",
+                    "csv_attached": rec.get("csv_attached") or "",
+                    "assets_copied": ",".join(rec.get("assets_copied") or []),
+                    "error": rec.get("error") or "",
+                    "suggested_filename": sug.get("filename", ""),
+                    "suggested_title": sug.get("title", ""),
+                    "suggested_description": sug.get("description", ""),
+                    "suggested_tags": ",".join(sug.get("tags", []) or []),
+                }
+            )
+    return path
+
+
+def _compose_page_body(suggestion: Suggestion, body: str) -> str:
+    title = suggestion.title or "Untitled"
+    parts = [f"# {title}", ""]
+    if suggestion.summary:
+        parts.extend(["## Summary", suggestion.summary.strip(), ""])
+    parts.extend([body.strip(), ""])
+    parts.extend(["## Related", ""])
+    return "\n".join(parts).rstrip() + "\n"
+
+
 def _page_metadata(
     *,
     notion_path: str,
     suggestion: Suggestion,
-    source: Path,
-    csv_attached: Path | None,
-    source_root: Path,
+    source_rel: str,
+    csv_rel: str | None,
+    target_id: str,
 ) -> dict[str, Any]:
     meta: dict[str, Any] = {
-        "id": slugify(suggestion.filename),
-        "title": suggestion.title or slugify(suggestion.filename).replace("-", " ").title(),
-        "tags": suggestion.tags,
+        "id": target_id,
+        "title": suggestion.title or target_id.replace("-", " ").title(),
+        "tags": list(suggestion.tags),
         "updated_at": datetime.now().strftime("%Y-%m-%d"),
     }
     if suggestion.description:
         meta["description"] = suggestion.description
     meta["notion_path"] = notion_path
-    origins: list[str] = [str(source.relative_to(source_root))]
-    if csv_attached is not None:
-        origins.append(str(csv_attached.relative_to(source_root)))
+    origins = [source_rel]
+    if csv_rel:
+        origins.append(csv_rel)
     meta["source_origin"] = origins
     return meta
-
-
-def _compose_page(
-    suggestion: Suggestion,
-    body: str,
-) -> str:
-    title = suggestion.title or "Untitled"
-    segments = [f"# {title}", ""]
-    if suggestion.summary:
-        segments.extend(["## Summary", suggestion.summary.strip(), ""])
-    segments.extend([body.strip(), ""])
-    segments.extend(["## Related", ""])
-    return "\n".join(segments).rstrip() + "\n"
 
 
 def migrate_notion_raw(
@@ -181,17 +170,14 @@ def migrate_notion_raw(
     client: Any | None = None,
     taxonomy: TaxonomyHint | None = None,
     model: str | None = None,
-    on_record: Callable[[MigrationRecord], None] | None = None,
+    on_record: Callable[[dict[str, Any]], None] | None = None,
     resume: bool = True,
 ) -> dict[str, Any]:
-    """Migrate a raw Notion export into the vault.
+    """Migrate a raw Notion export into ``vault`` in two passes.
 
-    ``client`` must implement ``.messages.create``; when ``None``, an
-    Anthropic client is constructed from ``ANTHROPIC_API_KEY``.
-
-    When ``apply_changes`` is False, suggestions are still computed (the
-    LLM is still called) but nothing is written to the vault — this is the
-    preview mode used by the UI before the user approves edits.
+    When ``apply_changes`` is False, pass 1 still runs (LLM is called so a
+    dry-run preview is meaningful). Pass 2 writes canonical pages only
+    when ``apply_changes`` is True.
     """
 
     source_root = source_root.resolve()
@@ -207,46 +193,43 @@ def migrate_notion_raw(
 
         client = build_anthropic_client()
 
-    state = load_state(vault) if resume else {"done": [], "records": []}
-    done: set[str] = set(state.get("done", []))
-    records: list[MigrationRecord] = [
-        MigrationRecord(**rec) for rec in state.get("records", [])
-    ]
+    state = load_state(vault) if resume else {"version": STATE_VERSION, "plan": {}, "records": {}}
+    plan: dict[str, dict[str, Any]] = state.get("plan", {})
+    records: dict[str, dict[str, Any]] = state.get("records", {})
 
+    # ── Pass 1: plan ──────────────────────────────────────────────────────
     all_files = _iter_markdown(source_root)
-    remaining = [p for p in all_files if str(p) not in done]
-    if limit is not None:
-        remaining = remaining[:limit]
+    new_plans = 0
+    for source in all_files:
+        source_key = str(source.relative_to(source_root))
+        if source_key in plan:
+            continue
+        if limit is not None and new_plans >= limit:
+            break
 
-    for source in remaining:
         notion_path = reconstruct_notion_path(source, source_root)
         raw_body = source.read_text(encoding="utf-8", errors="ignore")
         classification = classify_page(raw_body)
 
+        base_record = {
+            "notion_path": notion_path,
+            "classification": classification.kind,
+            "nav_ratio": classification.nav_ratio,
+        }
+
         if classification.kind == "pure-index":
-            record = MigrationRecord(
-                source=str(source.relative_to(source_root)),
-                notion_path=notion_path,
-                classification=classification.kind,
-                nav_ratio=classification.nav_ratio,
-                skipped_reason="pure-index",
-                suggestion=None,
-                output_path=None,
-                csv_attached=None,
-                assets_copied=[],
-            )
-            records.append(record)
-            done.add(str(source))
+            plan[source_key] = {"skipped": True, **base_record, "skipped_reason": "pure-index"}
+            records[source_key] = {**base_record, "skipped_reason": "pure-index"}
+            new_plans += 1
             if on_record is not None:
-                on_record(record)
-            if apply_changes:
-                state["done"] = sorted(done)
-                state["records"] = [asdict(r) for r in records]
-                save_state(vault, state)
+                on_record({"phase": "plan", "source": source_key, **plan[source_key]})
             continue
 
-        effective_body = classification.content
-        merged_body, csv_attached = attach_database_csv(effective_body, source)
+        effective = classification.content
+        merged_body, csv_attached = attach_database_csv(effective, source)
+        csv_rel = (
+            str(csv_attached.relative_to(source_root)) if csv_attached is not None else None
+        )
 
         try:
             suggestion = suggest_page(
@@ -257,105 +240,137 @@ def migrate_notion_raw(
                 **({"model": model} if model else {}),
             )
         except Exception as exc:  # noqa: BLE001
-            record = MigrationRecord(
-                source=str(source.relative_to(source_root)),
-                notion_path=notion_path,
-                classification=classification.kind,
-                nav_ratio=classification.nav_ratio,
-                skipped_reason=None,
-                suggestion=None,
-                output_path=None,
-                csv_attached=str(csv_attached.relative_to(source_root))
-                if csv_attached is not None
-                else None,
-                assets_copied=[],
-                error=f"{type(exc).__name__}: {exc}",
-            )
-            records.append(record)
+            plan[source_key] = {
+                "skipped": True,
+                **base_record,
+                "skipped_reason": "error",
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+            records[source_key] = {**base_record, "error": f"{type(exc).__name__}: {exc}"}
+            new_plans += 1
             if on_record is not None:
-                on_record(record)
+                on_record({"phase": "plan", "source": source_key, **plan[source_key]})
             continue
 
-        output_path: Path | None = None
-        assets_copied: list[Path] = []
+        target_id = slugify(suggestion.filename)
+        plan[source_key] = {
+            "skipped": False,
+            **base_record,
+            "target_id": target_id,
+            "csv_attached": csv_rel,
+            "suggestion": asdict(suggestion),
+        }
+        records[source_key] = {
+            **base_record,
+            "target_id": target_id,
+            "csv_attached": csv_rel,
+            "suggestion": asdict(suggestion),
+        }
+        new_plans += 1
+        if on_record is not None:
+            on_record({"phase": "plan", "source": source_key, **plan[source_key]})
 
-        if apply_changes:
+    # Persist the plan so LLM work is never redone unnecessarily.
+    save_state(vault, {"plan": plan, "records": records})
+
+    # ── Build id maps from the plan ────────────────────────────────────────
+    id_map: dict[Path, str] = {}
+    csv_id_map: dict[Path, str] = {}
+    for source_key, entry in plan.items():
+        if entry.get("skipped"):
+            continue
+        abs_source = (source_root / source_key).resolve()
+        id_map[abs_source] = entry["target_id"]
+        if entry.get("csv_attached"):
+            abs_csv = (source_root / entry["csv_attached"]).resolve()
+            csv_id_map[abs_csv] = entry["target_id"]
+
+    # ── Pass 2: write (only on --apply) ────────────────────────────────────
+    standalone_assets: list[dict[str, str]] = []
+    if apply_changes:
+        for source_key, entry in plan.items():
+            if entry.get("skipped"):
+                continue
+            existing = records.get(source_key, {})
+            if existing.get("output_path"):
+                continue  # already written in a previous run
+
+            source = source_root / source_key
+            raw_body = source.read_text(encoding="utf-8", errors="ignore")
+            classification = classify_page(raw_body)
+            merged_body, _ = attach_database_csv(classification.content, source)
+
+            suggestion = Suggestion(**entry["suggestion"])
+            target_id = entry["target_id"]
+
             rewritten, copied = inline_assets_into_vault(
                 merged_body,
                 source_dir=source.parent,
                 assets_dir=assets_dir,
-                file_stem=slugify(suggestion.filename),
-            )
-            assets_copied = copied
-            metadata = _page_metadata(
-                notion_path=notion_path,
-                suggestion=suggestion,
-                source=source,
-                csv_attached=csv_attached,
+                file_stem=target_id,
+                id_map=id_map,
+                csv_id_map=csv_id_map,
                 source_root=source_root,
             )
-            body_text = _compose_page(suggestion, rewritten)
-            target = unique_path(vault / f"{slugify(suggestion.filename)}.md")
-            target.write_text(render_markdown(metadata, body_text), encoding="utf-8")
-            output_path = target
 
-            done.add(str(source))
+            metadata = _page_metadata(
+                notion_path=entry["notion_path"],
+                suggestion=suggestion,
+                source_rel=source_key,
+                csv_rel=entry.get("csv_attached"),
+                target_id=target_id,
+            )
+            body_text = _compose_page_body(suggestion, rewritten)
+            target_path = unique_path(vault / f"{target_id}.md")
+            target_path.write_text(render_markdown(metadata, body_text), encoding="utf-8")
 
-        record = MigrationRecord(
-            source=str(source.relative_to(source_root)),
-            notion_path=notion_path,
-            classification=classification.kind,
-            nav_ratio=classification.nav_ratio,
-            skipped_reason=None,
-            suggestion=asdict(suggestion),
-            output_path=str(output_path.relative_to(vault)) if output_path else None,
-            csv_attached=str(csv_attached.relative_to(source_root))
-            if csv_attached is not None
-            else None,
-            assets_copied=[str(p.relative_to(vault)) for p in assets_copied],
-        )
-        records.append(record)
-        if on_record is not None:
-            on_record(record)
+            records[source_key] = {
+                **records.get(source_key, {}),
+                "output_path": str(target_path.relative_to(vault)),
+                "assets_copied": [str(p.relative_to(vault)) for p in copied],
+            }
+            if on_record is not None:
+                on_record({"phase": "write", "source": source_key, **records[source_key]})
 
-        if apply_changes:
-            state["done"] = sorted(done)
-            state["records"] = [asdict(r) for r in records]
-            save_state(vault, state)
+            save_state(vault, {"plan": plan, "records": records})
 
-    standalone_assets: list[dict[str, str]] = []
-    if apply_changes:
         standalone_assets = collect_unreferenced_assets(source_root, assets_dir)
         append_log(
             vault,
             "migrate-raw",
             f"notion source={source_root}",
             lines=[
-                f"- processed: {sum(1 for r in records if r.skipped_reason is None and r.error is None)}",
-                f"- skipped_pure_index: {sum(1 for r in records if r.skipped_reason == 'pure-index')}",
-                f"- errors: {sum(1 for r in records if r.error)}",
+                f"- processed: {sum(1 for r in records.values() if r.get('output_path'))}",
+                f"- skipped_pure_index: {sum(1 for r in records.values() if r.get('skipped_reason') == 'pure-index')}",
+                f"- errors: {sum(1 for r in records.values() if r.get('error'))}",
             ],
         )
+        _write_csv_report(vault, records)
 
-    report_path: Path | None = None
-    if apply_changes:
-        report_path = _write_csv_report(vault, records)
+    # ── Summarize ──────────────────────────────────────────────────────────
+    processed = sum(1 for r in records.values() if r.get("output_path"))
+    planned = sum(
+        1
+        for e in plan.values()
+        if not e.get("skipped") and e.get("target_id")
+    )
+    errored = sum(1 for r in records.values() if r.get("error"))
+    skipped_idx = sum(1 for r in records.values() if r.get("skipped_reason") == "pure-index")
 
     return {
         "source_root": str(source_root),
         "vault": str(vault),
         "dry_run": not apply_changes,
-        "processed_count": sum(
-            1 for r in records if r.skipped_reason is None and r.error is None
-        ),
-        "skipped_pure_index_count": sum(
-            1 for r in records if r.skipped_reason == "pure-index"
-        ),
-        "error_count": sum(1 for r in records if r.error),
+        "planned_count": planned,
+        "processed_count": processed,
+        "skipped_pure_index_count": skipped_idx,
+        "error_count": errored,
         "total_count": len(records),
-        "records": [asdict(r) for r in records],
+        "records": records,
+        "id_map_size": len(id_map),
+        "csv_id_map_size": len(csv_id_map),
         "standalone_assets": standalone_assets,
-        "report_path": str(report_path.relative_to(vault))
-        if report_path is not None
+        "report_path": str((vault / STATE_DIR / REPORT_FILE).relative_to(vault))
+        if apply_changes
         else None,
     }

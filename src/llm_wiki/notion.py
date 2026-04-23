@@ -270,7 +270,11 @@ _MEDIA_SUFFIXES = {
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg",
     ".pdf", ".mp4", ".mov", ".webm", ".avif",
 }
-_LINK_RE = re.compile(r"(!?\[[^\]]*\])\((?!https?://|//|mailto:|#)([^)]+)\)")
+# Match ![alt](url) and [text](url) while capturing the image flag, label,
+# and url separately so the rewriter can emit wikilinks for known targets.
+_LINK_RE = re.compile(
+    r"(!?)\[([^\]]*)\]\((?!https?://|//|mailto:|#)([^)]+)\)"
+)
 _SAFE_BASENAME_RE = re.compile(r"[^\w.\-]")
 
 
@@ -283,29 +287,62 @@ def inline_assets_into_vault(
     source_dir: Path,
     assets_dir: Path,
     file_stem: str,
+    *,
+    id_map: dict[Path, str] | None = None,
+    csv_id_map: dict[Path, str] | None = None,
+    source_root: Path | None = None,
 ) -> tuple[str, list[Path]]:
-    """Rewrite relative links/images in ``content`` to ``assets/<name>`` copies.
+    """Rewrite relative links/images in ``content`` for migration into a vault.
 
-    For every ``![alt](rel)`` or ``[text](rel)`` whose URL is a relative path
-    resolving to a file under ``source_dir``, the file is copied into
-    ``assets_dir`` with a namespaced name (``<file_stem>__<safe-basename>``)
-    and the link is rewritten to ``assets/<new-name>``. External URLs and
-    non-existent paths are left untouched.
+    Two behaviors, determined by whether ``id_map`` is provided:
 
-    Returns the rewritten content and the list of copied asset paths.
+    1. **Asset inlining** (id_map empty/None): every ``![alt](rel)`` or
+       ``[text](rel)`` whose URL resolves to a file under ``source_dir``
+       is copied to ``assets_dir`` with a namespaced name
+       (``<file_stem>__<safe-basename>``) and the link is rewritten to
+       ``assets/<new-name>``.
+
+    2. **Link-aware rewriting** (id_map provided): if the resolved target is a
+       known source path whose destination page id is in ``id_map`` (or a
+       database CSV whose sibling md is in ``csv_id_map``), emit a
+       ``[[<id>|<label>]]`` wikilink instead of inlining. Media files and
+       anything else still go through the asset path. ``source_root`` is
+       used to permit links that cross directories while still staying
+       inside the export.
+
+    External URLs (``http(s)://``, ``//``, ``mailto:``, ``#fragment``) and
+    unresolvable paths are left untouched.
+
+    Returns ``(rewritten_content, copied_asset_paths)``.
     """
 
+    id_map = id_map or {}
+    csv_id_map = csv_id_map or {}
     copied: list[Path] = []
+    source_dir_resolved = source_dir.resolve()
+    boundary = (source_root or source_dir).resolve()
 
     def _replace(match: re.Match[str]) -> str:
-        prefix = match.group(1)
-        raw_url = unquote(match.group(2))
-        candidate = (source_dir / raw_url).resolve()
-        try:
-            candidate.relative_to(source_dir.resolve())
-        except ValueError:
-            # Path escapes the source tree (e.g. ../../). Leave as-is.
+        bang = match.group(1)
+        label = match.group(2)
+        raw_url = unquote(match.group(3))
+        url_path, _, fragment = raw_url.partition("#")
+        if not url_path:
             return match.group(0)
+        candidate = (source_dir / url_path).resolve()
+        try:
+            candidate.relative_to(boundary)
+        except ValueError:
+            return match.group(0)
+
+        canonical_id = id_map.get(candidate) or csv_id_map.get(candidate)
+        if canonical_id and not bang:
+            fragment_part = f"#{fragment}" if fragment else ""
+            label_text = label.strip() or canonical_id
+            if label_text == canonical_id:
+                return f"[[{canonical_id}{fragment_part}]]"
+            return f"[[{canonical_id}{fragment_part}|{label_text}]]"
+
         if not candidate.is_file():
             return match.group(0)
         new_name = f"{file_stem}__{_safe_asset_name(candidate.name)}"
@@ -314,7 +351,7 @@ def inline_assets_into_vault(
             assets_dir.mkdir(parents=True, exist_ok=True)
             shutil.copy2(candidate, dst)
         copied.append(dst)
-        return f"{prefix}(assets/{new_name})"
+        return f"{bang}[{label}](assets/{new_name})"
 
     new_content = _LINK_RE.sub(_replace, content)
     return new_content, copied
