@@ -26,6 +26,8 @@ def init_git(path: Path) -> None:
     subprocess.run(["git", "init", "-q"], cwd=path, check=True)
     subprocess.run(["git", "config", "user.name", "Test"], cwd=path, check=True)
     subprocess.run(["git", "config", "user.email", "t@e.com"], cwd=path, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "initial"], cwd=path, check=True)
 
 
 def setup_tag_similar_vault(tmp_path: Path, *, tag_sep: str) -> None:
@@ -68,3 +70,37 @@ def test_review_apply_still_works_for_colon_typed_tags(tmp_path: Path) -> None:
     assert result.exit_code == 0
     body_a = (tmp_path / "a.md").read_text(encoding="utf-8")
     assert "[[b" in body_a
+
+
+def test_review_dry_run_does_not_write_or_commit(tmp_path: Path) -> None:
+    setup_tag_similar_vault(tmp_path, tag_sep="/")
+    runner = CliRunner()
+    before_a = (tmp_path / "a.md").read_text(encoding="utf-8")
+    result = runner.invoke(main, ["--vault", str(tmp_path), "review", "run", "--dry-run"])
+    assert result.exit_code == 0
+    payload = json.loads(result.output)
+    assert payload["dry_run"] is True
+    assert isinstance(payload["would_apply_actions"], list)
+    # files unchanged
+    after_a = (tmp_path / "a.md").read_text(encoding="utf-8")
+    assert before_a == after_a
+    # no commits created
+    log = subprocess.run(
+        ["git", "log", "--oneline"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "llm-wiki review" not in log.stdout
+
+
+def test_review_apply_and_dry_run_are_mutually_exclusive(tmp_path: Path) -> None:
+    setup_tag_similar_vault(tmp_path, tag_sep="/")
+    runner = CliRunner()
+    result = runner.invoke(
+        main,
+        ["--vault", str(tmp_path), "review", "run", "--apply", "--dry-run"],
+    )
+    assert result.exit_code != 0
+    assert "mutually exclusive" in result.output

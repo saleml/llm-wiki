@@ -29,7 +29,11 @@ class ReviewAction:
     detail: str
 
 
-def run_review(vault: Path, apply_changes: bool) -> dict[str, Any]:
+def run_review(
+    vault: Path,
+    apply_changes: bool,
+    dry_run: bool = False,
+) -> dict[str, Any]:
     validation = validate_vault(vault)
     inspection = inspect_vault(vault)
     recommendations = build_recommendations(vault)
@@ -42,6 +46,12 @@ def run_review(vault: Path, apply_changes: bool) -> dict[str, Any]:
         "git": {},
         "index_refresh_recommended": True,
     }
+
+    if dry_run:
+        planned = apply_review_fixes(vault, dry_run=True)
+        report["dry_run"] = True
+        report["would_apply_actions"] = [action.__dict__ for action in planned]
+        return report
 
     if not apply_changes:
         return report
@@ -68,7 +78,7 @@ def run_review(vault: Path, apply_changes: bool) -> dict[str, Any]:
     return report
 
 
-def apply_review_fixes(vault: Path) -> list[ReviewAction]:
+def apply_review_fixes(vault: Path, dry_run: bool = False) -> list[ReviewAction]:
     pages = canonical_markdown_files(vault)
     loaded = [(path, load_page(path)) for path in pages]
 
@@ -147,7 +157,8 @@ def apply_review_fixes(vault: Path) -> list[ReviewAction]:
                     page_actions.append(ReviewAction(relative, "add_related_candidate", candidate_id))
 
         if changed:
-            page.write()
+            if not dry_run:
+                page.write()
             actions.extend(page_actions)
 
     return actions

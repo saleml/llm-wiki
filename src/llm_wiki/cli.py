@@ -231,9 +231,16 @@ def review() -> None:
 
 @review.command("run")
 @click.option("--apply/--no-apply", default=False, help="Apply safe structural fixes during review.")
+@click.option(
+    "--dry-run/--no-dry-run",
+    default=False,
+    help="Compute the actions that --apply would take, but do not write files or checkpoint git.",
+)
 @click.pass_obj
-def review_run(app: AppContext, apply: bool) -> None:
+def review_run(app: AppContext, apply: bool, dry_run: bool) -> None:
+    if apply and dry_run:
+        raise click.ClickException("--apply and --dry-run are mutually exclusive.")
     try:
-        emit(run_review(app.existing_vault(), apply_changes=apply))
+        emit(run_review(app.existing_vault(), apply_changes=apply, dry_run=dry_run))
     except RuntimeError as exc:
         raise click.ClickException(str(exc)) from exc
