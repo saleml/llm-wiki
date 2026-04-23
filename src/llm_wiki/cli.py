@@ -8,7 +8,7 @@ import click
 from .context import AppContext
 from .frontmatter import add_field_value, load_page, set_field
 from .indexing import inspect_vault
-from .ingest import ingest_paths
+from .ingest import find_stale_pages, ingest_paths
 from .links import add_related_link, backlinks, extract_wikilinks, resolve_page
 from .migrate import migrate_notion
 from .review import run_review
@@ -60,6 +60,14 @@ def ingest_add(app: AppContext, paths: tuple[Path, ...]) -> None:
         emit(ingest_paths(vault, list(paths)))
     except (FileNotFoundError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
+
+
+@ingest.command("stale")
+@click.pass_obj
+def ingest_stale(app: AppContext) -> None:
+    """Report canonical pages whose tracked sources have changed on disk."""
+
+    emit(find_stale_pages(app.existing_vault()))
 
 
 @main.group()

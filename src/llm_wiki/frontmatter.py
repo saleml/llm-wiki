@@ -7,7 +7,16 @@ from typing import Any
 import yaml
 
 FRONTMATTER_DELIM = "---"
-METADATA_ORDER = ["id", "title", "tags", "aliases", "updated_at", "source_paths"]
+METADATA_ORDER = [
+    "id",
+    "title",
+    "tags",
+    "aliases",
+    "updated_at",
+    "source_paths",
+    "source_hashes",
+    "coverage",
+]
 LIST_FIELDS = {"tags", "aliases", "source_paths"}
 
 

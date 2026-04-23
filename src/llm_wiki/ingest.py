@@ -13,6 +13,62 @@ SUPPORTED_SUFFIXES = {".md", ".txt", ".tex", ".pdf", ".html", ".htm"}
 EXTRACTED_SUFFIXES = {".tex", ".pdf", ".html", ".htm"}
 
 
+def find_stale_pages(vault: Path) -> dict[str, Any]:
+    """Scan canonical pages' `source_hashes` frontmatter against current sources.
+
+    Returns pages whose tracked sources have moved, been deleted, or changed
+    on disk since the page was last written.
+    """
+
+    from .frontmatter import load_page
+    from .vault import canonical_markdown_files
+
+    stale: list[dict[str, Any]] = []
+    unverifiable: list[dict[str, Any]] = []
+    verified = 0
+    for path in canonical_markdown_files(vault):
+        try:
+            page = load_page(path)
+        except Exception:  # noqa: BLE001
+            continue
+        rel = str(path.relative_to(vault))
+        source_hashes = page.metadata.get("source_hashes")
+        source_paths = page.metadata.get("source_paths") or []
+        if isinstance(source_hashes, dict) and source_hashes:
+            for src_rel, stored_hash in source_hashes.items():
+                full = vault / str(src_rel)
+                if not full.exists():
+                    stale.append(
+                        {
+                            "page": rel,
+                            "source": str(src_rel),
+                            "reason": "missing",
+                            "stored_sha256": str(stored_hash),
+                        }
+                    )
+                    continue
+                current = hashlib.sha256(full.read_bytes()).hexdigest()
+                if current != stored_hash:
+                    stale.append(
+                        {
+                            "page": rel,
+                            "source": str(src_rel),
+                            "reason": "modified",
+                            "stored_sha256": str(stored_hash),
+                            "current_sha256": current,
+                        }
+                    )
+                else:
+                    verified += 1
+        elif source_paths:
+            unverifiable.append({"page": rel, "reason": "no source_hashes field"})
+    return {
+        "stale": stale,
+        "unverifiable": unverifiable,
+        "verified_count": verified,
+    }
+
+
 def ingest_paths(vault: Path, paths: list[Path]) -> dict[str, Any]:
     records: list[dict[str, Any]] = []
     for path in paths:
