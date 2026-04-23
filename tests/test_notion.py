@@ -83,3 +83,68 @@ def test_unique_path_appends_counter_on_collision(tmp_path: Path) -> None:
     (tmp_path / "foo-1.md").write_text("x", encoding="utf-8")
     out = unique_path(tmp_path / "foo.md")
     assert out == tmp_path / "foo-2.md"
+
+
+from llm_wiki.notion import classify_page
+
+
+def test_classify_page_pure_index_only_nav_links() -> None:
+    body = (
+        "# Index\n"
+        "\n"
+        "[Sub A](./Sub%20A/Sub%20A.md)\n"
+        "[Sub B](./Sub%20B.md)\n"
+        "[Sub C](other.md)\n"
+    )
+    result = classify_page(body)
+    assert result.kind == "pure-index"
+    assert result.nav_link_count == 3
+    assert result.content == ""
+
+
+def test_classify_page_pure_index_only_headings() -> None:
+    body = "# A\n## B\n### C\n"
+    result = classify_page(body)
+    assert result.kind == "pure-index"
+    assert result.content_line_count == 0
+
+
+def test_classify_page_mixed_strips_nav_links() -> None:
+    body = (
+        "# Overview\n"
+        "\n"
+        "[Sub](./Sub.md)\n"
+        "[Other](./Other.md)\n"
+        "\n"
+        "This is real content worth keeping.\n"
+        "\n"
+        "[Another nav](./Another.md)\n"
+    )
+    result = classify_page(body)
+    assert result.kind == "mixed-index"
+    assert "This is real content worth keeping." in result.content
+    assert "[Sub]" not in result.content
+    assert "[Other]" not in result.content
+
+
+def test_classify_page_normal_with_external_links() -> None:
+    body = (
+        "# Paper\n"
+        "\n"
+        "See [wikipedia](https://en.wikipedia.org/wiki/Foo) for background.\n"
+        "Much real content here. And more. And more.\n"
+    )
+    result = classify_page(body)
+    assert result.kind == "normal"
+    assert result.content == body
+
+
+def test_classify_page_ignores_csv_vs_md_in_heuristic() -> None:
+    body = (
+        "# DB View\n"
+        "\n"
+        "[View A](./view-a.csv)\n"
+        "[View B](./view-b.csv)\n"
+    )
+    result = classify_page(body)
+    assert result.kind == "pure-index"
