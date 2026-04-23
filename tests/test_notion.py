@@ -200,3 +200,70 @@ def test_attach_database_csv_noop_when_no_csv(tmp_path: Path) -> None:
     new_content, csv_path = attach_database_csv(body, md)
     assert csv_path is None
     assert new_content == body
+
+
+from llm_wiki.notion import (
+    collect_unreferenced_assets,
+    inline_assets_into_vault,
+)
+
+
+def test_inline_assets_rewrites_and_copies(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    assets = tmp_path / "vault" / "assets"
+    source.mkdir()
+    (source / "diagram.png").write_bytes(b"\x89PNG fake")
+    body = "# Page\n\n![Diagram](diagram.png)\nSee [paper](./paper.pdf)."
+    (source / "paper.pdf").write_bytes(b"%PDF-1.4")
+
+    new_content, copied = inline_assets_into_vault(
+        body, source_dir=source, assets_dir=assets, file_stem="page-1"
+    )
+    assert "(assets/page-1__diagram.png)" in new_content
+    assert "(assets/page-1__paper.pdf)" in new_content
+    assert (assets / "page-1__diagram.png").exists()
+    assert (assets / "page-1__paper.pdf").exists()
+    assert len(copied) == 2
+
+
+def test_inline_assets_leaves_external_urls_alone(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    assets = tmp_path / "vault" / "assets"
+    source.mkdir()
+    body = "See ![hosted](https://example.com/img.png) and [real](local.md)."
+    (source / "local.md").write_text("x")
+    new_content, copied = inline_assets_into_vault(
+        body, source, assets, file_stem="x"
+    )
+    assert "https://example.com/img.png" in new_content
+    # local.md was rewritten
+    assert "assets/x__local.md" in new_content
+    assert len(copied) == 1
+
+
+def test_inline_assets_skips_missing_targets(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    assets = tmp_path / "vault" / "assets"
+    source.mkdir()
+    body = "Missing [nope](does-not-exist.png)."
+    new_content, copied = inline_assets_into_vault(
+        body, source, assets, file_stem="x"
+    )
+    assert new_content == body
+    assert copied == []
+
+
+def test_collect_unreferenced_assets_copies_media(tmp_path: Path) -> None:
+    source = tmp_path / "export"
+    assets = tmp_path / "vault" / "assets"
+    (source / "nested").mkdir(parents=True)
+    (source / "a.png").write_bytes(b"a")
+    (source / "nested" / "b 2b272ea4086380f68217c321f16145ee.pdf").write_bytes(b"b")
+    (source / "ignore.txt").write_text("not media")
+
+    records = collect_unreferenced_assets(source, assets)
+    assert len(records) == 2
+    assert any("a.png" in r["source"] for r in records)
+    assert (assets / "a.png").exists()
+    # id-suffixed source file should have its suffix stripped.
+    assert (assets / "b.pdf").exists()

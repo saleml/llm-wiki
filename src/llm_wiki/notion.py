@@ -20,8 +20,10 @@ from __future__ import annotations
 import csv as _csv
 import os
 import re
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import unquote
 
 
 # Notion appends ' <32-hex>' (no dashes) OR ' <uuid>' (dashed) to every file
@@ -254,3 +256,98 @@ def attach_database_csv(content: str, md_path: Path) -> tuple[str, Path | None]:
     body = content.rstrip()
     suffix = "\n\n## Data\n\n" + table + "\n"
     return body + suffix, csv_path
+
+
+# ── Asset handling ─────────────────────────────────────────────────────────
+
+_MEDIA_SUFFIXES = {
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg",
+    ".pdf", ".mp4", ".mov", ".webm", ".avif",
+}
+_LINK_RE = re.compile(r"(!?\[[^\]]*\])\((?!https?://|//|mailto:|#)([^)]+)\)")
+_SAFE_BASENAME_RE = re.compile(r"[^\w.\-]")
+
+
+def _safe_asset_name(name: str) -> str:
+    return _SAFE_BASENAME_RE.sub("_", name)
+
+
+def inline_assets_into_vault(
+    content: str,
+    source_dir: Path,
+    assets_dir: Path,
+    file_stem: str,
+) -> tuple[str, list[Path]]:
+    """Rewrite relative links/images in ``content`` to ``assets/<name>`` copies.
+
+    For every ``![alt](rel)`` or ``[text](rel)`` whose URL is a relative path
+    resolving to a file under ``source_dir``, the file is copied into
+    ``assets_dir`` with a namespaced name (``<file_stem>__<safe-basename>``)
+    and the link is rewritten to ``assets/<new-name>``. External URLs and
+    non-existent paths are left untouched.
+
+    Returns the rewritten content and the list of copied asset paths.
+    """
+
+    copied: list[Path] = []
+
+    def _replace(match: re.Match[str]) -> str:
+        prefix = match.group(1)
+        raw_url = unquote(match.group(2))
+        candidate = (source_dir / raw_url).resolve()
+        try:
+            candidate.relative_to(source_dir.resolve())
+        except ValueError:
+            # Path escapes the source tree (e.g. ../../). Leave as-is.
+            return match.group(0)
+        if not candidate.is_file():
+            return match.group(0)
+        new_name = f"{file_stem}__{_safe_asset_name(candidate.name)}"
+        dst = assets_dir / new_name
+        if not dst.exists():
+            assets_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(candidate, dst)
+        copied.append(dst)
+        return f"{prefix}(assets/{new_name})"
+
+    new_content = _LINK_RE.sub(_replace, content)
+    return new_content, copied
+
+
+def collect_unreferenced_assets(
+    source_root: Path,
+    assets_dir: Path,
+    *,
+    exts: set[str] | None = None,
+) -> list[dict[str, str]]:
+    """Copy every media file under ``source_root`` into ``assets_dir``.
+
+    Intended as a final sweep after :func:`inline_assets_into_vault` so that
+    media files that weren't referenced inline still end up in the vault.
+
+    Returns a list of ``{"source": <relative-src>, "dest": <relative-dst>}``
+    records suitable for a migration report.
+    """
+
+    asset_exts = exts or _MEDIA_SUFFIXES
+    records: list[dict[str, str]] = []
+    for dirpath, dirnames, filenames in os.walk(source_root):
+        dirnames.sort()
+        for filename in sorted(filenames):
+            ext = Path(filename).suffix.lower()
+            if ext not in asset_exts:
+                continue
+            src = Path(dirpath) / filename
+            safe = _safe_asset_name(strip_notion_ids(filename))
+            dst = unique_path(assets_dir / safe)
+            assets_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            records.append(
+                {
+                    "source": str(src.relative_to(source_root)),
+                    "dest": str(dst.relative_to(assets_dir.parent))
+                    if dst.is_relative_to(assets_dir.parent)
+                    else str(dst),
+                }
+            )
+    return records
