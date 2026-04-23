@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% block title %}Review · llm-wiki{% endblock %}
+{% block content %}
+<h2 class="text-2xl font-semibold mb-6">Review &amp; dedupe</h2>
+
+{% if request.app.state.last_review_result %}
+<div class="bg-emerald-900/40 border border-emerald-700 text-emerald-200 text-xs rounded px-3 py-2 mb-6">
+  Last op: {{ request.app.state.last_review_result }}
+</div>
+{% endif %}
+
+<!-- Big actions -->
+<section class="grid grid-cols-2 gap-4 mb-8">
+  <form method="post" action="/review/structural" class="bg-gray-900 border border-gray-800 rounded-lg p-4 flex items-center justify-between">
+    <div>
+      <h3 class="text-sm font-semibold">Structural review</h3>
+      <p class="text-[11px] text-gray-500 max-w-sm">
+        Normalize frontmatter, promote intro paragraphs to ## Summary, add
+        missing Related sections, tag-similarity related-link suggestions.
+        --apply checkpoints git before and after.
+      </p>
+    </div>
+    <div class="flex flex-col gap-1">
+      <button name="mode" value="dry-run"
+              class="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded text-xs">
+        Dry-run
+      </button>
+      <button name="mode" value="apply"
+              class="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 rounded text-xs">
+        Apply
+      </button>
+    </div>
+  </form>
+
+  <form method="post" action="/review/dedupe" class="bg-gray-900 border border-gray-800 rounded-lg p-4 flex items-center justify-between">
+    <div>
+      <h3 class="text-sm font-semibold">Dedupe near-duplicates</h3>
+      <p class="text-[11px] text-gray-500 max-w-sm">
+        Find same-title pages with high body similarity. Keep one per group,
+        delete the rest, alias their ids on the keeper.
+      </p>
+    </div>
+    <div class="flex flex-col gap-1">
+      <input name="threshold" type="number" step="0.05" min="0.5" max="1" value="0.9"
+             class="bg-gray-950 border border-gray-700 rounded px-2 py-1 text-xs w-20">
+      <button class="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 rounded text-xs">
+        Run apply
+      </button>
+    </div>
+  </form>
+</section>
+
+<!-- Validation findings -->
+<section class="mb-8">
+  <h3 class="text-lg font-semibold mb-2">Validation</h3>
+  <div class="flex gap-3 text-sm mb-3">
+    <span class="px-3 py-1 rounded bg-gray-900 border border-gray-800">
+      errors <span class="text-red-400">{{ validation.error_count }}</span>
+    </span>
+    <span class="px-3 py-1 rounded bg-gray-900 border border-gray-800">
+      warnings <span class="text-yellow-400">{{ validation.warning_count }}</span>
+    </span>
+  </div>
+  {% if validation.findings %}
+  <details class="bg-gray-900 border border-gray-800 rounded">
+    <summary class="px-3 py-2 cursor-pointer text-xs text-gray-400">
+      Show {{ validation.findings | length }} findings
+    </summary>
+    <ul class="text-xs font-mono px-4 py-2 max-h-80 overflow-auto">
+      {% for f in validation.findings[:200] %}
+      <li class="py-0.5">
+        <span class="{% if f.severity == 'error' %}text-red-400{% else %}text-yellow-400{% endif %}">
+          {{ f.severity }}
+        </span>
+        <span class="text-gray-500">·</span>
+        {{ f.type }}
+        <span class="text-gray-500">·</span>
+        {{ f.path }}
+        {% if f.section %}<span class="text-gray-500">({{ f.section }})</span>{% endif %}
+        {% if f.target %}<span class="text-gray-500">→ {{ f.target }}</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</section>
+
+<!-- Duplicate groups -->
+<section class="mb-8">
+  <h3 class="text-lg font-semibold mb-2">Duplicate groups ({{ dups.groups | length }})</h3>
+  {% if dups.groups %}
+  <div class="space-y-2">
+    {% for group in dups.groups[:15] %}
+    <div class="bg-gray-900 border border-gray-800 rounded p-3 text-xs">
+      <div class="flex items-center gap-3">
+        <span class="font-medium text-gray-200">{{ group.title }}</span>
+        <span class="text-gray-500">max sim
+          <span class="{% if group.max_similarity >= 0.9 %}text-emerald-400{% else %}text-gray-300{% endif %}">
+            {{ group.max_similarity }}
+          </span>
+        </span>
+        <span class="text-gray-500">· {{ group.members | length }} members</span>
+      </div>
+      <ul class="mt-2 font-mono text-[11px] space-y-0.5 text-gray-400">
+        {% for member in group.members %}
+        <li>{{ member }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="text-xs text-gray-500">No same-title groups.</p>
+  {% endif %}
+</section>
+
+<!-- Dangling links -->
+<section class="mb-8">
+  <h3 class="text-lg font-semibold mb-2">Dangling wikilinks ({{ dangling.dangling_count }})</h3>
+  {% if dangling.dangling %}
+  <form method="post" action="/review/dangling/fix" class="mb-3">
+    <input type="hidden" name="stub_dir" value="stubs">
+    <button class="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 rounded text-xs">
+      Create stubs for all {{ dangling.dangling_count }} targets
+    </button>
+  </form>
+  <table class="text-xs w-full max-w-4xl">
+    <thead class="text-gray-500">
+      <tr>
+        <th class="text-left px-2 py-1">target</th>
+        <th class="text-left px-2 py-1">occurrences</th>
+        <th class="px-2 py-1"></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for entry in dangling.dangling[:50] %}
+      <tr class="border-t border-gray-800">
+        <td class="px-2 py-1 font-mono">{{ entry.target }}</td>
+        <td class="px-2 py-1">{{ entry.count }}</td>
+        <td class="px-2 py-1">
+          <form method="post" action="/review/dangling/stub-one" class="inline">
+            <input type="hidden" name="target" value="{{ entry.target }}">
+            <input type="hidden" name="stub_dir" value="stubs">
+            <button class="text-indigo-400 hover:underline">create stub</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="text-xs text-gray-500">No dangling wikilinks.</p>
+  {% endif %}
+</section>
+
+<!-- Stale sources -->
+<section>
+  <h3 class="text-lg font-semibold mb-2">
+    Stale sources ({{ stale.stale | length }}) &middot;
+    unverifiable ({{ stale.unverifiable | length }})
+  </h3>
+  <p class="text-[11px] text-gray-500 mb-2">
+    Pages whose tracked source file changed on disk (hash mismatch) or was removed.
+  </p>
+  {% if stale.stale %}
+  <ul class="text-xs font-mono space-y-0.5 text-gray-400">
+    {% for entry in stale.stale[:40] %}
+    <li>
+      <span class="{% if entry.reason == 'missing' %}text-red-400{% else %}text-yellow-400{% endif %}">
+        {{ entry.reason }}
+      </span>
+      <span class="text-gray-500">·</span>
+      {{ entry.page }}
+      <span class="text-gray-500">←</span>
+      {{ entry.source }}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="text-xs text-gray-500">No stale sources.</p>
+  {% endif %}
+</section>
+{% endblock %}

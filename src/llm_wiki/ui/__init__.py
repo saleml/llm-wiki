@@ -40,6 +40,7 @@ def create_app(vault: Path, client_factory=None) -> FastAPI:
     from .routes.home import router as home_router
     from .routes.ingest import router as ingest_router
     from .routes.notion import router as notion_router
+    from .routes.review import router as review_router
     from .routes.tags import router as tags_router
 
     templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
@@ -57,8 +58,10 @@ def create_app(vault: Path, client_factory=None) -> FastAPI:
     app.include_router(home_router)
     app.include_router(ingest_router)
     app.include_router(notion_router)
+    app.include_router(review_router)
     app.include_router(tags_router)
     app.state.last_tag_result = None
+    app.state.last_review_result = None
     return app
 
 
