@@ -102,11 +102,26 @@ def plan_page(page: MarkdownPage, path: Path) -> list[dict[str, Any]]:
     if not page.metadata.get("title"):
         actions.append({"kind": "add_title", "value": derive_title(page, path)})
 
-    description = str(page.metadata.get("description") or "").strip()
-    if description and not has_section(page.body, "Summary"):
-        actions.append({"kind": "populate_summary", "value": description})
+    if not has_section(page.body, "Summary"):
+        description = str(page.metadata.get("description") or "").strip()
+        if description:
+            actions.append({"kind": "populate_summary", "value": description})
+        else:
+            parent_summary = derive_subpage_parent_summary(page, path)
+            if parent_summary:
+                actions.append({"kind": "populate_summary", "value": parent_summary})
 
     return actions
+
+
+def derive_subpage_parent_summary(page: MarkdownPage, path: Path) -> str | None:
+    tags = page.metadata.get("tags") or []
+    if ORPHAN_SUBPAGE_TAG not in [str(tag) for tag in tags]:
+        return None
+    if "__" not in path.stem:
+        return None
+    parent_slug = path.stem.split("__", 1)[0]
+    return f"Sub-page of [[{parent_slug}]]."
 
 
 def plan_orphan_page(

@@ -10,6 +10,8 @@ from .markdown import append_to_section
 from .vault import all_markdown_files, canonical_markdown_files
 
 WIKILINK_RE = re.compile(r"\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]")
+FENCE_RE = re.compile(r"^(\s*)(```+|~~~+)")
+INLINE_CODE_RE = re.compile(r"(`+)(?!`).+?\1")
 
 
 @dataclass
@@ -23,8 +25,23 @@ class WikiLink:
 
 def extract_wikilinks(text: str) -> list[WikiLink]:
     links: list[WikiLink] = []
+    in_fence = False
+    fence_marker: str | None = None
     for line_number, line in enumerate(text.splitlines(), start=1):
-        for match in WIKILINK_RE.finditer(line):
+        fence_match = FENCE_RE.match(line)
+        if fence_match:
+            marker = fence_match.group(2)
+            if not in_fence:
+                in_fence = True
+                fence_marker = marker[:3]
+            elif marker.startswith(fence_marker or ""):
+                in_fence = False
+                fence_marker = None
+            continue
+        if in_fence:
+            continue
+        scanned = INLINE_CODE_RE.sub(lambda m: " " * len(m.group(0)), line)
+        for match in WIKILINK_RE.finditer(scanned):
             links.append(
                 WikiLink(
                     target=match.group(1).strip(),

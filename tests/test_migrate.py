@@ -204,6 +204,34 @@ def test_pdf_and_html_ingest(tmp_path: Path) -> None:
     assert "Hello" in html_extracted and "World" in html_extracted
 
 
+def test_wikilinks_inside_fenced_code_are_ignored(tmp_path: Path) -> None:
+    from llm_wiki.links import extract_wikilinks
+
+    body = (
+        "Outside [[real-page]] reference.\n"
+        "\n"
+        "```sh\n"
+        'if [[ ! -d "$DIR" ]]; then echo nope; fi\n'
+        "```\n"
+        "\n"
+        "```toml\n"
+        "[[tool.uv.index]]\n"
+        "```\n"
+        "\n"
+        "Still outside [[another-real-page]] here.\n"
+    )
+    targets = [link.target for link in extract_wikilinks(body)]
+    assert targets == ["real-page", "another-real-page"]
+
+
+def test_wikilinks_inside_inline_code_are_ignored(tmp_path: Path) -> None:
+    from llm_wiki.links import extract_wikilinks
+
+    body = "See `[[not-a-wikilink]]` for context, but [[real-link]] is real.\n"
+    targets = [link.target for link in extract_wikilinks(body)]
+    assert targets == ["real-link"]
+
+
 def _make_minimal_pdf(path: Path, text: str) -> None:
     from pypdf import PdfWriter
     from pypdf.generic import RectangleObject
