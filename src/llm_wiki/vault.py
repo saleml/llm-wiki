@@ -6,6 +6,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import yaml
+
+SCHEMA_VERSION = 1
+SCHEMA_DIR = ".llm-wiki"
+SCHEMA_FILE = "schema.yaml"
+
 INDEX_TEMPLATE = """# Knowledge Index
 
 ## Overview
@@ -66,7 +72,64 @@ def init_vault(vault: Path) -> dict[str, Any]:
             path.write_text(content, encoding="utf-8")
             created.append(name)
 
-    return {"vault": str(vault), "created": created}
+    schema_path = write_schema(vault)
+    relative_schema = str(schema_path.relative_to(vault))
+    if relative_schema not in created:
+        created.append(relative_schema)
+
+    return {
+        "vault": str(vault),
+        "created": created,
+        "schema_version": SCHEMA_VERSION,
+    }
+
+
+def _schema_path(vault: Path) -> Path:
+    return vault / SCHEMA_DIR / SCHEMA_FILE
+
+
+def write_schema(vault: Path) -> Path:
+    """Write `.llm-wiki/schema.yaml` if it does not already exist."""
+
+    path = _schema_path(vault)
+    if path.exists():
+        return path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "version": SCHEMA_VERSION,
+        "created_at": timestamp_now(),
+        "created_by": "llm-wiki",
+    }
+    path.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
+    return path
+
+
+def read_schema(vault: Path) -> dict[str, Any] | None:
+    """Return the parsed schema file, or None when it is missing or invalid."""
+
+    path = _schema_path(vault)
+    if not path.exists():
+        return None
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except yaml.YAMLError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    return data
+
+
+def vault_info(vault: Path) -> dict[str, Any]:
+    schema = read_schema(vault)
+    recorded = int(schema.get("version", 0)) if schema else None
+    return {
+        "vault": str(vault),
+        "schema_version": recorded,
+        "current_schema_version": SCHEMA_VERSION,
+        "initialized": schema is not None,
+        "schema_path": str(_schema_path(vault).relative_to(vault)),
+        "schema": schema,
+    }
 
 
 def resolve_page_arg(vault: Path, page_arg: str) -> Path:

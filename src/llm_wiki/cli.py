@@ -19,7 +19,7 @@ from .links import (
 from .migrate import migrate_notion
 from .review import apply_duplicate_fixes, find_duplicate_groups, run_review
 from .validation import validate_vault
-from .vault import init_vault, resolve_page_arg
+from .vault import init_vault, resolve_page_arg, vault_info
 
 
 def emit(data: object) -> None:
@@ -50,6 +50,12 @@ def vault() -> None:
 @click.pass_obj
 def vault_init(app: AppContext) -> None:
     emit(init_vault(app.vault_path()))
+
+
+@vault.command("info")
+@click.pass_obj
+def vault_info_cmd(app: AppContext) -> None:
+    emit(vault_info(app.existing_vault()))
 
 
 @main.group()
