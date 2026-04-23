@@ -223,6 +223,7 @@ def migrate_notion_raw(
     model: str | None = None,
     on_record: Callable[[dict[str, Any]], None] | None = None,
     resume: bool = True,
+    exclude_patterns: list[str] | None = None,
 ) -> dict[str, Any]:
     """Migrate a raw Notion export into ``vault`` in two passes.
 
@@ -250,6 +251,14 @@ def migrate_notion_raw(
 
     # ── Pass 1: plan ──────────────────────────────────────────────────────
     all_files = _iter_markdown(source_root)
+    if exclude_patterns:
+        import fnmatch
+
+        def _excluded(p: Path) -> bool:
+            rel = str(p.relative_to(source_root))
+            return any(fnmatch.fnmatch(rel, pat) for pat in exclude_patterns)
+
+        all_files = [p for p in all_files if not _excluded(p)]
     new_plans = 0
     for source in all_files:
         source_key = str(source.relative_to(source_root))

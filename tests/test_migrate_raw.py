@@ -344,6 +344,43 @@ def test_migrate_notion_raw_preserves_hubs(tmp_path: Path) -> None:
     assert len(client.calls) == 2
 
 
+def test_migrate_notion_raw_exclude_patterns_drop_matched_files(tmp_path: Path) -> None:
+    vault = _init_vault(tmp_path)
+    source_root = _make_notion_export(tmp_path)
+    # Seed a "MAIN HQ"-style placeholder.
+    main_hq = source_root / "MAIN HQ 1234567890abcdef1234567890abcdef"
+    main_hq.mkdir()
+    (main_hq / "Teamspace Home 1234567890abcdef1234567890abcdef.md").write_text(
+        "# Teamspace Home\n\nGive your team a place to…\n", encoding="utf-8"
+    )
+    client = _StubClient(_suggest_builder({}))
+    result = migrate_notion_raw(
+        vault=vault,
+        source_root=source_root,
+        apply_changes=True,
+        client=client,
+        exclude_patterns=["MAIN HQ*/**"],
+    )
+    # The MAIN-HQ page isn't in records.
+    assert not any("Teamspace Home" in key for key in result["records"].keys())
+
+
+def test_migrate_notion_raw_skips_empty_untitled_stub(tmp_path: Path) -> None:
+    vault = _init_vault(tmp_path)
+    source_root = tmp_path / "export"
+    source_root.mkdir()
+    (source_root / "Untitled b9e7-65f7.md").write_text("# Untitled\n", encoding="utf-8")
+    client = _StubClient(_suggest_builder({}))
+    result = migrate_notion_raw(
+        vault=vault, source_root=source_root, apply_changes=True, client=client
+    )
+    # The empty stub is classified pure-index with zero nav links → skipped.
+    assert result["processed_count"] == 0
+    assert result["skipped_pure_index_count"] == 1
+    # LLM was not called.
+    assert client.calls == []
+
+
 def test_migrate_notion_raw_persists_plan_across_runs(tmp_path: Path) -> None:
     """Plan pass's LLM work is not repeated on a subsequent dry-run."""
 

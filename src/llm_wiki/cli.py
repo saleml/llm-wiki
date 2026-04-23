@@ -396,6 +396,14 @@ migrate.add_command(migrate_notion_preprocessed_cmd, name="notion")
     default=True,
     help="Resume from .llm-wiki/notion_state.json if present (default: on).",
 )
+@click.option(
+    "--exclude",
+    "excludes",
+    multiple=True,
+    metavar="GLOB",
+    help="Skip source paths matching this glob (relative to --source). "
+    "Repeat for multiple patterns, e.g. --exclude 'MAIN HQ/*' --exclude 'Untitled*.md'.",
+)
 @click.pass_obj
 def migrate_notion_raw_cmd(
     app: AppContext,
@@ -404,6 +412,7 @@ def migrate_notion_raw_cmd(
     limit: int | None,
     model: str | None,
     resume: bool,
+    excludes: tuple[str, ...],
 ) -> None:
     """Migrate a raw Notion 'Markdown & CSV' export into the vault."""
 
@@ -415,6 +424,7 @@ def migrate_notion_raw_cmd(
             limit=limit,
             model=model,
             resume=resume,
+            exclude_patterns=list(excludes),
         )
     )
 
