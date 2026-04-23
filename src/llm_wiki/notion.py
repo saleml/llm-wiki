@@ -26,24 +26,30 @@ from pathlib import Path
 from urllib.parse import unquote
 
 
-# Notion appends ' <32-hex>' (no dashes) OR ' <uuid>' (dashed) to every file
-# and folder name on export. Both forms appear even within the same export.
+# Notion appends a hex suffix to every exported file/folder, separated from
+# the human name by a single space. Three shapes appear in the wild:
+#   - 32-char hex:        "Page 2b272ea4086380f68217c321f16145ee.md"
+#   - full UUID (8-4-4-4-12 with dashes):
+#                          "Page 2b272ea4-0863-80f6-8217-c321f16145ee"
+#   - short 4-4 hex:       "Untitled b9e7-65f7.md"
 _HEX32_RE = re.compile(r" [0-9a-f]{32}")
 _UUID_RE = re.compile(
     r" [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 )
+_SHORT_HEX_RE = re.compile(r" [0-9a-f]{4}-[0-9a-f]{4}(?=\.[A-Za-z0-9]+$|$)")
 
 
 def strip_notion_ids(name: str) -> str:
     """Remove Notion's appended id suffix from a file or folder name.
 
-    The id is a 32-char hex string or a dashed UUID, preceded by a single
-    space. The extension (if any) is preserved. Idempotent — calling it on
-    an already-clean name is a no-op.
+    Handles three export-id shapes (32-char hex, full UUID, or short 4-4
+    hex), each preceded by a single space. Extensions are preserved.
+    Idempotent.
     """
 
     cleaned = _HEX32_RE.sub("", name)
     cleaned = _UUID_RE.sub("", cleaned)
+    cleaned = _SHORT_HEX_RE.sub("", cleaned)
     return cleaned.strip()
 
 

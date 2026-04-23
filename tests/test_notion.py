@@ -42,6 +42,22 @@ def test_strip_notion_ids_only_removes_id_not_hex_in_body() -> None:
     assert strip_notion_ids(name) == "Commit-backup.md"
 
 
+def test_strip_notion_ids_handles_short_4_4_hex() -> None:
+    # Short-id variant observed in a fresh Notion export.
+    assert strip_notion_ids("Untitled b9e7-65f7.md") == "Untitled.md"
+    assert strip_notion_ids("Untitled b9e7-65f7") == "Untitled"
+
+
+def test_strip_notion_ids_does_not_match_non_hex_short_patterns() -> None:
+    # A ' zzzz-zzzz' pattern is not hex → must be left alone.
+    assert strip_notion_ids("Release zzzz-yyyy.md") == "Release zzzz-yyyy.md"
+    # A ' 1234-5678' in the middle (not at end) shouldn't match either.
+    assert (
+        strip_notion_ids("Session 1234-5678 followup.md")
+        == "Session 1234-5678 followup.md"
+    )
+
+
 def test_reconstruct_notion_path_joins_cleaned_segments(tmp_path: Path) -> None:
     root = tmp_path
     nested = (
