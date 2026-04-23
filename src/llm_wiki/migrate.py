@@ -12,6 +12,7 @@ from .vault import append_log, canonical_markdown_files
 SENTENCE_RE = re.compile(r"(.+?[.!?])(?:\s|$)", re.DOTALL)
 H1_RE = re.compile(r"^# (?!#)\s*(.+?)\s*$", re.MULTILINE)
 ORPHAN_SUBPAGE_TAG = "type/notion-subpage"
+SENTINEL_TITLES: frozenset[str] = frozenset({"", "untitled", "new page", "no title"})
 
 
 def migrate_notion(
@@ -99,7 +100,8 @@ def plan_page(page: MarkdownPage, path: Path) -> list[dict[str, Any]]:
     if not page.metadata.get("id"):
         actions.append({"kind": "add_id", "value": derive_id(path)})
 
-    if not page.metadata.get("title"):
+    current_title = str(page.metadata.get("title") or "").strip()
+    if not current_title or current_title.lower() in SENTINEL_TITLES:
         actions.append({"kind": "add_title", "value": derive_title(page, path)})
 
     if not has_section(page.body, "Summary"):
@@ -196,7 +198,10 @@ def first_h1(body: str) -> str | None:
     match = H1_RE.search(body)
     if not match:
         return None
-    return match.group(1).strip() or None
+    value = match.group(1).strip()
+    if not value or value.lower() in SENTINEL_TITLES:
+        return None
+    return value
 
 
 def first_sentence(text: str) -> str:
