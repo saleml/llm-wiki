@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}llm-wiki{% endblock %}</title>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script defer src="https://unpkg.com/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .tag { @apply inline-block text-xs px-2 py-0.5 rounded bg-gray-700 text-gray-100 mr-1 mb-1; }
+  </style>
+</head>
+<body class="bg-gray-950 text-gray-100 min-h-screen">
+<div class="flex min-h-screen">
+  {% include "partials/nav.html" %}
+  <main class="flex-1 p-8 max-w-6xl">
+    {% block content %}{% endblock %}
+  </main>
+</div>
+</body>
+</html>

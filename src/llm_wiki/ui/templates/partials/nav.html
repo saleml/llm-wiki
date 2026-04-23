@@ -1,0 +1,16 @@
+<aside class="w-56 bg-gray-900 border-r border-gray-800 px-4 py-6 flex flex-col gap-1">
+  <div class="mb-6">
+    <h1 class="text-xl font-semibold">llm-wiki</h1>
+    <p class="text-xs text-gray-500 break-all">{{ request.app.state.vault }}</p>
+  </div>
+  <a href="/" class="nav-link px-3 py-2 rounded hover:bg-gray-800 text-gray-200">Home</a>
+  <a href="/ingest" class="nav-link px-3 py-2 rounded hover:bg-gray-800 text-gray-200">Ingest</a>
+  <a href="/notion" class="nav-link px-3 py-2 rounded hover:bg-gray-800 text-gray-200">Notion import</a>
+  <a href="/tags" class="nav-link px-3 py-2 rounded hover:bg-gray-800 text-gray-200">Tags</a>
+  <a href="/review" class="nav-link px-3 py-2 rounded hover:bg-gray-800 text-gray-200">Review &amp; dedupe</a>
+  <a href="/organize" class="nav-link px-3 py-2 rounded hover:bg-gray-800 text-gray-200">Reorganize</a>
+  <a href="/health" class="nav-link px-3 py-2 rounded hover:bg-gray-800 text-gray-200">Health</a>
+  <div class="mt-auto text-xs text-gray-600">
+    <p>schema v{{ request.app.state.vault and '...' or '?' }}</p>
+  </div>
+</aside>

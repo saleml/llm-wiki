@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Home · llm-wiki{% endblock %}
+{% block content %}
+<h2 class="text-2xl font-semibold mb-6">Overview</h2>
+
+<section class="grid grid-cols-4 gap-4 mb-8">
+  <div class="bg-gray-900 border border-gray-800 rounded-lg p-4">
+    <div class="text-xs text-gray-500 uppercase tracking-wide">pages</div>
+    <div class="text-3xl font-semibold">{{ stats.page_count }}</div>
+  </div>
+  <div class="bg-gray-900 border border-gray-800 rounded-lg p-4">
+    <div class="text-xs text-gray-500 uppercase tracking-wide">tags</div>
+    <div class="text-3xl font-semibold">{{ stats.tag_count }}</div>
+  </div>
+  <div class="bg-gray-900 border border-gray-800 rounded-lg p-4">
+    <div class="text-xs text-gray-500 uppercase tracking-wide">errors</div>
+    <div class="text-3xl font-semibold {% if validation.errors %}text-red-400{% endif %}">{{ validation.errors }}</div>
+  </div>
+  <div class="bg-gray-900 border border-gray-800 rounded-lg p-4">
+    <div class="text-xs text-gray-500 uppercase tracking-wide">warnings</div>
+    <div class="text-3xl font-semibold {% if validation.warnings %}text-yellow-400{% endif %}">{{ validation.warnings }}</div>
+  </div>
+</section>
+
+<section class="mb-8">
+  <h3 class="text-lg font-semibold mb-2">Top tags</h3>
+  <div>
+    {% for tag, count in stats.top_tags %}
+      <span class="inline-block text-xs px-2 py-0.5 rounded bg-gray-700 text-gray-100 mr-1 mb-1">
+        {{ tag }} <span class="text-gray-400">· {{ count }}</span>
+      </span>
+    {% endfor %}
+    {% if not stats.top_tags %}
+      <p class="text-sm text-gray-500">No tags yet — ingest some sources to populate.</p>
+    {% endif %}
+  </div>
+</section>
+
+<section class="mb-8">
+  <h3 class="text-lg font-semibold mb-2">Coverage</h3>
+  <div class="flex gap-3 text-sm">
+    {% for level, count in stats.coverage.items() %}
+      <span class="px-3 py-1 rounded bg-gray-900 border border-gray-800">
+        <span class="text-gray-400">{{ level }}</span> · {{ count }}
+      </span>
+    {% endfor %}
+    {% if not stats.coverage %}
+      <p class="text-sm text-gray-500">No coverage data yet.</p>
+    {% endif %}
+  </div>
+</section>
+
+<section class="text-sm text-gray-400">
+  <p>Schema version:
+    <span class="text-gray-200">{{ schema_version or 'uninitialized' }}</span>
+  </p>
+</section>
+{% endblock %}
