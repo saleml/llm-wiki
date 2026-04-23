@@ -8,7 +8,7 @@ import click
 from .context import AppContext
 from .frontmatter import add_field_value, load_page, set_field
 from .indexing import inspect_vault
-from .ingest import find_stale_pages, ingest_paths
+from .ingest import drain_inbox, find_stale_pages, ingest_paths, watch_inbox
 from .links import add_related_link, backlinks, extract_wikilinks, resolve_page
 from .migrate import migrate_notion
 from .review import run_review
@@ -68,6 +68,34 @@ def ingest_stale(app: AppContext) -> None:
     """Report canonical pages whose tracked sources have changed on disk."""
 
     emit(find_stale_pages(app.existing_vault()))
+
+
+@ingest.command("watch")
+@click.option(
+    "--inbox",
+    type=click.Path(path_type=Path, file_okay=False),
+    default=None,
+    help="Directory to watch (default: <vault>/_sources/inbox).",
+)
+@click.option(
+    "--once/--loop",
+    default=False,
+    help="Drain existing files and exit (default is to keep watching).",
+)
+@click.pass_obj
+def ingest_watch(app: AppContext, inbox: Path | None, once: bool) -> None:
+    """Auto-ingest files dropped into the inbox directory.
+
+    Emits one JSON outcome line per file processed. Processed files move to
+    `<inbox>/.processed/`; failed files move to `<inbox>/.failed/`.
+    """
+
+    vault = app.existing_vault()
+
+    def _emit_outcome(outcome: dict[str, object]) -> None:
+        click.echo(json.dumps(outcome))
+
+    watch_inbox(vault, inbox, once=once, on_outcome=_emit_outcome)
 
 
 @main.group()

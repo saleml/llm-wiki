@@ -3,8 +3,10 @@ from __future__ import annotations
 import hashlib
 import shutil
 import subprocess
+import time
+from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .shell import which
 from .vault import append_log, unique_source_path
@@ -190,3 +192,140 @@ def extract_html(source: Path) -> str:
     converter.body_width = 0
     raw = source.read_text(encoding="utf-8", errors="ignore")
     return converter.handle(raw).strip()
+
+
+def _default_inbox(vault: Path) -> Path:
+    return vault / "_sources" / "inbox"
+
+
+def _archive_processed(inbox: Path, source_file: Path, subdir: str) -> Path:
+    target_dir = inbox / subdir
+    target_dir.mkdir(exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
+    target = target_dir / f"{stamp}-{source_file.name}"
+    # collision-safe: append counter
+    counter = 1
+    while target.exists():
+        target = target_dir / f"{stamp}-{counter}-{source_file.name}"
+        counter += 1
+    source_file.rename(target)
+    return target
+
+
+def _is_inbox_candidate(path: Path, inbox: Path) -> bool:
+    if not path.is_file():
+        return False
+    if path.suffix.lower() not in SUPPORTED_SUFFIXES:
+        return False
+    try:
+        rel = path.relative_to(inbox)
+    except ValueError:
+        return False
+    # skip anything under a reserved sub-folder like .processed / .failed
+    if any(part.startswith(".") for part in rel.parts):
+        return False
+    return True
+
+
+def process_inbox_file(vault: Path, inbox: Path, path: Path) -> dict[str, Any]:
+    """Ingest a single inbox file and archive it on success/failure.
+
+    Returns an outcome dict suitable for streaming to JSONL output.
+    """
+
+    try:
+        result = ingest_paths(vault, [path])
+    except Exception as exc:  # noqa: BLE001
+        archived = _archive_processed(inbox, path, ".failed")
+        return {
+            "source": str(path),
+            "error": str(exc),
+            "archived_to": str(archived),
+            "status": "failed",
+        }
+    archived = _archive_processed(inbox, path, ".processed")
+    return {
+        "source": str(path),
+        "archived_to": str(archived),
+        "ingested": result["ingested"],
+        "status": "ok",
+    }
+
+
+def drain_inbox(
+    vault: Path,
+    inbox: Path | None = None,
+    *,
+    on_outcome: Callable[[dict[str, Any]], None] | None = None,
+) -> list[dict[str, Any]]:
+    """Ingest every supported file currently sitting in the inbox."""
+
+    inbox = inbox or _default_inbox(vault)
+    inbox.mkdir(parents=True, exist_ok=True)
+    outcomes: list[dict[str, Any]] = []
+    for entry in sorted(inbox.iterdir()):
+        if not _is_inbox_candidate(entry, inbox):
+            continue
+        outcome = process_inbox_file(vault, inbox, entry)
+        outcomes.append(outcome)
+        if on_outcome is not None:
+            on_outcome(outcome)
+    return outcomes
+
+
+def watch_inbox(
+    vault: Path,
+    inbox: Path | None = None,
+    *,
+    once: bool = False,
+    on_outcome: Callable[[dict[str, Any]], None] | None = None,
+    settle_seconds: float = 0.2,
+) -> None:
+    """Drain the inbox, then block on a watchdog observer until interrupted.
+
+    If `once` is True, return after the initial drain.
+    """
+
+    inbox = inbox or _default_inbox(vault)
+    drain_inbox(vault, inbox, on_outcome=on_outcome)
+    if once:
+        return
+
+    # Local import so tests that stub out the daemon loop don't need watchdog.
+    from watchdog.events import FileSystemEventHandler
+    from watchdog.observers import Observer
+
+    class _Handler(FileSystemEventHandler):
+        def on_created(self, event: Any) -> None:  # noqa: D401
+            if event.is_directory:
+                return
+            path = Path(event.src_path)
+            # wait for the file to stop growing (large PDF still copying)
+            if settle_seconds > 0:
+                last_size = -1
+                for _ in range(50):
+                    try:
+                        size = path.stat().st_size
+                    except FileNotFoundError:
+                        return
+                    if size == last_size:
+                        break
+                    last_size = size
+                    time.sleep(settle_seconds)
+            if not _is_inbox_candidate(path, inbox):
+                return
+            outcome = process_inbox_file(vault, inbox, path)
+            if on_outcome is not None:
+                on_outcome(outcome)
+
+    observer = Observer()
+    observer.schedule(_Handler(), str(inbox), recursive=False)
+    observer.start()
+    try:
+        while True:
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        observer.stop()
+        observer.join()

@@ -13,6 +13,7 @@ dependencies = [
   "PyYAML>=6.0,<7",
   "pypdf>=4",
   "html2text>=2024.2.26",
+  "watchdog>=4",
 ]
 
 [project.optional-dependencies]
