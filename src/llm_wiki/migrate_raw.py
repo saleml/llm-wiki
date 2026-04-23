@@ -32,6 +32,7 @@ from .notion import (
     inline_assets_into_vault,
     reconstruct_notion_path,
     slugify,
+    strip_notion_ids,
     unique_path,
 )
 from .vault import append_log
@@ -137,6 +138,56 @@ def _compose_page_body(suggestion: Suggestion, body: str) -> str:
     return "\n".join(parts).rstrip() + "\n"
 
 
+_HUB_LINK_RE = __import__("re").compile(
+    r"\[([^\]]*)\]\((?!https?://|//|mailto:|#)([^)]+)\)"
+)
+
+
+def _compose_hub_body(
+    title: str,
+    source_file: Path,
+    source_root: Path,
+    id_map: dict[Path, str],
+    csv_id_map: dict[Path, str],
+) -> tuple[str, int]:
+    """Build a hub page's body as `## Related` wikilinks to its children.
+
+    Returns (body_text, resolved_link_count).
+    """
+
+    from urllib.parse import unquote
+
+    raw = source_file.read_text(encoding="utf-8", errors="ignore")
+    items: list[str] = []
+    seen: set[str] = set()
+    resolved = 0
+    for match in _HUB_LINK_RE.finditer(raw):
+        label = (match.group(1) or "").strip()
+        url = unquote(match.group(2)).split("#", 1)[0]
+        if not url.endswith((".md", ".csv")):
+            continue
+        target = (source_file.parent / url).resolve()
+        try:
+            target.relative_to(source_root.resolve())
+        except ValueError:
+            continue
+        target_id = id_map.get(target) or csv_id_map.get(target)
+        if not target_id or target_id in seen:
+            continue
+        seen.add(target_id)
+        resolved += 1
+        label_text = label or target_id
+        if label_text == target_id:
+            items.append(f"- [[{target_id}]]")
+        else:
+            items.append(f"- [[{target_id}|{label_text}]]")
+
+    parts = [f"# {title}", "", "## Summary", f"Hub page. See pages below.", "", "## Related"]
+    parts.extend(items)
+    parts.append("")
+    return "\n".join(parts).rstrip() + "\n", resolved
+
+
 def _page_metadata(
     *,
     notion_path: str,
@@ -218,6 +269,37 @@ def migrate_notion_raw(
         }
 
         if classification.kind == "pure-index":
+            if classification.nav_link_count > 0:
+                # Preserve as a hub page. No LLM call; the body will be
+                # re-generated during pass 2 as `## Related` wikilinks.
+                raw_title = strip_notion_ids(source.stem)
+                target_id = slugify(raw_title)
+                hub_suggestion = Suggestion(
+                    filename=target_id,
+                    title=raw_title,
+                    description=f"Hub page for {raw_title}.",
+                    summary="",
+                    tags=["type/hub"],
+                )
+                plan[source_key] = {
+                    "skipped": False,
+                    "is_hub": True,
+                    **base_record,
+                    "target_id": target_id,
+                    "suggestion": asdict(hub_suggestion),
+                    "csv_attached": None,
+                }
+                records[source_key] = {
+                    **base_record,
+                    "is_hub": True,
+                    "target_id": target_id,
+                    "suggestion": asdict(hub_suggestion),
+                }
+                new_plans += 1
+                if on_record is not None:
+                    on_record({"phase": "plan", "source": source_key, **plan[source_key]})
+                continue
+            # truly empty — skip
             plan[source_key] = {"skipped": True, **base_record, "skipped_reason": "pure-index"}
             records[source_key] = {**base_record, "skipped_reason": "pure-index"}
             new_plans += 1
@@ -296,12 +378,46 @@ def migrate_notion_raw(
                 continue  # already written in a previous run
 
             source = source_root / source_key
+            suggestion = Suggestion(**entry["suggestion"])
+            target_id = entry["target_id"]
+
+            if entry.get("is_hub"):
+                body_text, resolved_count = _compose_hub_body(
+                    title=suggestion.title,
+                    source_file=source,
+                    source_root=source_root,
+                    id_map=id_map,
+                    csv_id_map=csv_id_map,
+                )
+                copied: list[Path] = []
+                metadata = _page_metadata(
+                    notion_path=entry["notion_path"],
+                    suggestion=suggestion,
+                    source_rel=source_key,
+                    csv_rel=None,
+                    target_id=target_id,
+                )
+                # hub-specific tag so the agent can distinguish later
+                if "type/hub" not in metadata["tags"]:
+                    metadata["tags"] = list(metadata["tags"]) + ["type/hub"]
+                target_path = unique_path(vault / f"{target_id}.md")
+                target_path.write_text(
+                    render_markdown(metadata, body_text), encoding="utf-8"
+                )
+                records[source_key] = {
+                    **records.get(source_key, {}),
+                    "output_path": str(target_path.relative_to(vault)),
+                    "assets_copied": [],
+                    "hub_links_resolved": resolved_count,
+                }
+                if on_record is not None:
+                    on_record({"phase": "write", "source": source_key, **records[source_key]})
+                save_state(vault, {"plan": plan, "records": records})
+                continue
+
             raw_body = source.read_text(encoding="utf-8", errors="ignore")
             classification = classify_page(raw_body)
             merged_body, _ = attach_database_csv(classification.content, source)
-
-            suggestion = Suggestion(**entry["suggestion"])
-            target_id = entry["target_id"]
 
             rewritten, copied = inline_assets_into_vault(
                 merged_body,

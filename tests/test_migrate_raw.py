@@ -82,7 +82,9 @@ def _init_vault(tmp_path: Path) -> Path:
     return vault
 
 
-def test_migrate_notion_raw_skips_index_and_migrates_normal(tmp_path: Path) -> None:
+def test_migrate_notion_raw_migrates_normal_and_turns_index_into_hub(
+    tmp_path: Path,
+) -> None:
     vault = _init_vault(tmp_path)
     source_root = _make_notion_export(tmp_path)
     client = _StubClient(_suggest_builder({}))
@@ -93,20 +95,28 @@ def test_migrate_notion_raw_skips_index_and_migrates_normal(tmp_path: Path) -> N
         apply_changes=True,
         client=client,
     )
-    assert result["skipped_pure_index_count"] == 1
-    assert result["processed_count"] == 1
+    # The pure-index "Top Overview" is preserved as a hub now (not skipped).
+    assert result["skipped_pure_index_count"] == 0
+    assert result["processed_count"] == 2  # hub + normal
     assert result["error_count"] == 0
 
-    # Canonical page was written
     pages = list(vault.glob("*.md"))
-    canonical = [p for p in pages if p.name not in ("index.md", "log.md")]
-    assert len(canonical) == 1
-    page = load_page(canonical[0])
-    assert page.metadata["id"] == "generated-title"
+    canonical = sorted(
+        p for p in pages if p.name not in ("index.md", "log.md")
+    )
+    assert len(canonical) == 2
+    # Normal page
+    normal = next(p for p in canonical if p.name == "generated-title.md")
+    page = load_page(normal)
     assert "Research Ideas" in page.metadata["notion_path"]
     assert "topic/demo" in page.metadata["tags"]
+    # Hub page
+    hub = next(p for p in canonical if p.name == "top-overview.md")
+    hub_page = load_page(hub)
+    assert "type/hub" in hub_page.metadata["tags"]
+    assert "[[generated-title" in hub_page.body  # wikilink to the child
 
-    # LLM was only called for the normal page, not the pure-index
+    # LLM was called only for the normal page, not the hub.
     assert len(client.calls) == 1
 
 
@@ -266,6 +276,72 @@ def test_inline_assets_wikilink_mode_preserves_fragment(tmp_path: Path) -> None:
     )
     assert "[[target-page#Methods|this section]]" in new_content
     assert copied == []
+
+
+def _make_hub_export(tmp_path: Path) -> Path:
+    """Parent = pure nav-link page; two children with real content."""
+
+    root = tmp_path / "hub-export"
+    root.mkdir()
+    (root / "Projects a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4").mkdir()
+
+    parent = root / "Projects a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4.md"
+    parent.write_text(
+        "# Projects\n\n"
+        "[Alpha](Projects%20a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4/Alpha%20aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.md)\n\n"
+        "[Beta](Projects%20a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4/Beta%20bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.md)\n",
+        encoding="utf-8",
+    )
+    (root / "Projects a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4" / "Alpha aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.md").write_text(
+        "# Alpha\n\nBody of alpha project.\n",
+        encoding="utf-8",
+    )
+    (root / "Projects a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4" / "Beta bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.md").write_text(
+        "# Beta\n\nBody of beta project.\n",
+        encoding="utf-8",
+    )
+    return root
+
+
+def test_migrate_notion_raw_preserves_hubs(tmp_path: Path) -> None:
+    vault = _init_vault(tmp_path)
+    source_root = _make_hub_export(tmp_path)
+
+    def _builder(kwargs):
+        prompt = kwargs["messages"][0]["content"]
+        if "Alpha" in prompt and "# Alpha" in prompt:
+            name = "alpha"
+        else:
+            name = "beta"
+        return json.dumps(
+            {
+                "filename": name,
+                "title": name.title(),
+                "description": name,
+                "summary": f"Summary of {name}.",
+                "tags": ["topic/test"],
+            }
+        )
+
+    client = _StubClient(_builder)
+    result = migrate_notion_raw(
+        vault=vault, source_root=source_root, apply_changes=True, client=client
+    )
+    # Hub 'Projects' is NOT skipped; it becomes a canonical page.
+    assert result["processed_count"] >= 3  # parent hub + 2 children
+    hub_path = vault / "projects.md"
+    assert hub_path.exists()
+    hub_body = hub_path.read_text(encoding="utf-8")
+    # Contains a Related section with wikilinks to the migrated children.
+    assert "## Related" in hub_body
+    assert "[[alpha|Alpha]]" in hub_body or "[[alpha]]" in hub_body
+    assert "[[beta|Beta]]" in hub_body or "[[beta]]" in hub_body
+    # Has the type/hub tag.
+    from llm_wiki.frontmatter import load_page
+    hub_page = load_page(hub_path)
+    assert "type/hub" in hub_page.metadata["tags"]
+    # LLM was called only for the two content children (not the hub).
+    assert len(client.calls) == 2
 
 
 def test_migrate_notion_raw_persists_plan_across_runs(tmp_path: Path) -> None:
