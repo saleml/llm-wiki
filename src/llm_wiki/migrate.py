@@ -19,6 +19,7 @@ def migrate_notion(
     vault: Path,
     apply_changes: bool,
     include_orphans: bool = False,
+    prefix_by_folder: bool = False,
 ) -> dict[str, Any]:
     pages = canonical_markdown_files(vault)
     migrated: list[dict[str, Any]] = []
@@ -47,10 +48,11 @@ def migrate_notion(
         relative = str(path.relative_to(vault))
         is_orphan = not page.metadata
 
+        relative_path = path.relative_to(vault)
         if not is_orphan:
-            actions = plan_page(page, path)
+            actions = plan_page(page, path, relative_path=relative_path, prefix_by_folder=prefix_by_folder)
         elif include_orphans:
-            actions = plan_orphan_page(page, path, parent_tags)
+            actions = plan_orphan_page(page, path, parent_tags, relative_path=relative_path, prefix_by_folder=prefix_by_folder)
         else:
             skipped_no_frontmatter.append(relative)
             continue
@@ -94,11 +96,25 @@ def migrate_notion(
     }
 
 
-def plan_page(page: MarkdownPage, path: Path) -> list[dict[str, Any]]:
+def plan_page(
+    page: MarkdownPage,
+    path: Path,
+    *,
+    relative_path: Path | None = None,
+    prefix_by_folder: bool = False,
+) -> list[dict[str, Any]]:
     actions: list[dict[str, Any]] = []
 
     if not page.metadata.get("id"):
-        actions.append({"kind": "add_id", "value": derive_id(path)})
+        actions.append(
+            {
+                "kind": "add_id",
+                "value": derive_id(
+                    relative_path if relative_path is not None else path,
+                    prefix_by_folder=prefix_by_folder,
+                ),
+            }
+        )
 
     current_title = str(page.metadata.get("title") or "").strip()
     if not current_title or current_title.lower() in SENTINEL_TITLES:
@@ -130,6 +146,9 @@ def plan_orphan_page(
     page: MarkdownPage,
     path: Path,
     parent_tags: dict[str, list[Any]],
+    *,
+    relative_path: Path | None = None,
+    prefix_by_folder: bool = False,
 ) -> list[dict[str, Any]]:
     parent_slug = path.stem.split("__", 1)[0] if "__" in path.stem else None
     inherited = list(parent_tags.get(parent_slug or "", []))
@@ -143,7 +162,10 @@ def plan_orphan_page(
         seen.add(key)
         tags.append(tag)
 
-    new_id = derive_id(path)
+    new_id = derive_id(
+        relative_path if relative_path is not None else path,
+        prefix_by_folder=prefix_by_folder,
+    )
     new_title = first_h1(page.body) or (
         path.stem.replace("_", " ").replace("-", " ").strip().title() or "Untitled"
     )
@@ -174,10 +196,17 @@ def apply_actions(page: MarkdownPage, actions: list[dict[str, Any]]) -> None:
             page.metadata["tags"] = action["tags"]
 
 
-def derive_id(path: Path) -> str:
+def derive_id(path: Path, *, prefix_by_folder: bool = False) -> str:
     stem = path.stem.strip().lower()
-    slug = re.sub(r"[^a-z0-9]+", "-", stem).strip("-")
-    return slug or "untitled"
+    slug = re.sub(r"[^a-z0-9]+", "-", stem).strip("-") or "untitled"
+    if prefix_by_folder:
+        parts = [p for p in path.parent.parts if p and p not in (".", "..")]
+        if parts:
+            folder = parts[0].lower()
+            folder_slug = re.sub(r"[^a-z0-9]+", "-", folder).strip("-")
+            if folder_slug:
+                return f"{folder_slug}/{slug}"
+    return slug
 
 
 def derive_title(page: MarkdownPage, path: Path) -> str:

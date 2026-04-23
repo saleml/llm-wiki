@@ -213,13 +213,25 @@ def migrate() -> None:
     help="Also migrate pages without frontmatter (e.g. Notion sub-page attachments), "
     "inheriting tags from their parent page.",
 )
+@click.option(
+    "--prefix-by-folder/--no-prefix-by-folder",
+    default=False,
+    help="Derive page ids as '<first-folder>/<slug>' instead of '<slug>' alone, "
+    "to avoid collisions between same-stem files in different folders.",
+)
 @click.pass_obj
-def migrate_notion_cmd(app: AppContext, apply: bool, include_orphans: bool) -> None:
+def migrate_notion_cmd(
+    app: AppContext,
+    apply: bool,
+    include_orphans: bool,
+    prefix_by_folder: bool,
+) -> None:
     emit(
         migrate_notion(
             app.existing_vault(),
             apply_changes=apply,
             include_orphans=include_orphans,
+            prefix_by_folder=prefix_by_folder,
         )
     )
 

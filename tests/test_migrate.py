@@ -142,6 +142,45 @@ def test_migrate_notion_is_idempotent(tmp_path: Path) -> None:
     assert payload["already_clean_count"] == 3
 
 
+def test_migrate_notion_prefix_by_folder_avoids_id_collision(tmp_path: Path) -> None:
+    runner = CliRunner()
+    runner.invoke(main, ["--vault", str(tmp_path), "vault", "init"])
+    for folder in ("kg", "ops"):
+        p = tmp_path / folder / "a.md"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(
+            "---\n"
+            'description: "A page"\n'
+            "tags:\n  - topic/shared\n"
+            "---\n\n"
+            "# A\n\nBody.\n",
+            encoding="utf-8",
+        )
+
+    # Without --prefix-by-folder: ids collide (both 'a')
+    baseline = runner.invoke(
+        main,
+        ["--vault", str(tmp_path), "migrate", "notion"],
+    )
+    actions_by_path = {
+        entry["path"]: entry["actions"]
+        for entry in parse_output(baseline)["migrated"]
+    }
+    # sanity: both files planned add_id
+    assert "add_id" in actions_by_path["kg/a.md"]
+    assert "add_id" in actions_by_path["ops/a.md"]
+
+    # With --prefix-by-folder applied: ids are unique
+    runner.invoke(
+        main,
+        ["--vault", str(tmp_path), "migrate", "notion", "--apply", "--prefix-by-folder"],
+    )
+    page_kg = load_page(tmp_path / "kg" / "a.md")
+    page_ops = load_page(tmp_path / "ops" / "a.md")
+    assert page_kg.metadata["id"] == "kg/a"
+    assert page_ops.metadata["id"] == "ops/a"
+
+
 def test_migrate_notion_include_orphans_inherits_parent_tags(tmp_path: Path) -> None:
     setup_vault(tmp_path)
     # Rename the assets subpage to match the parent-slug pattern we use at scale.
