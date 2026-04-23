@@ -312,7 +312,14 @@ def migrate() -> None:
     """One-shot migration helpers."""
 
 
-@migrate.command("notion")
+@migrate.command(
+    "notion-preprocessed",
+    help=(
+        "Migrate a Notion export that has already been preprocessed (slugified "
+        "filenames + per-page YAML frontmatter). Use `notion-raw` for a fresh "
+        "export straight out of Notion."
+    ),
+)
 @click.option("--apply/--no-apply", default=False, help="Write changes (default is dry-run).")
 @click.option(
     "--include-orphans/--no-include-orphans",
@@ -340,7 +347,7 @@ def migrate() -> None:
     help="Body-similarity threshold used by --dedupe.",
 )
 @click.pass_obj
-def migrate_notion_cmd(
+def migrate_notion_preprocessed_cmd(
     app: AppContext,
     apply: bool,
     include_orphans: bool,
@@ -358,6 +365,10 @@ def migrate_notion_cmd(
             dedupe_threshold=dedupe_threshold,
         )
     )
+
+
+# Back-compat alias so the original `migrate notion` call site keeps working.
+migrate.add_command(migrate_notion_preprocessed_cmd, name="notion")
 
 
 @migrate.command("notion-raw")
