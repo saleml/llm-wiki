@@ -17,7 +17,7 @@ from .links import (
     resolve_page,
 )
 from .migrate import migrate_notion
-from .review import run_review
+from .review import apply_duplicate_fixes, find_duplicate_groups, run_review
 from .validation import validate_vault
 from .vault import init_vault, resolve_page_arg
 
@@ -302,6 +302,24 @@ def migrate_notion_cmd(
 @main.group()
 def review() -> None:
     """Deep review operations."""
+
+
+@review.command("duplicates")
+@click.option("--apply/--no-apply", default=False, help="Delete near-duplicate pages and alias their ids on the kept page.")
+@click.option(
+    "--threshold",
+    type=float,
+    default=0.9,
+    show_default=True,
+    help="Body-similarity threshold (0..1) at which two same-title pages are treated as duplicates.",
+)
+@click.pass_obj
+def review_duplicates_cmd(app: AppContext, apply: bool, threshold: float) -> None:
+    vault = app.existing_vault()
+    if apply:
+        emit(apply_duplicate_fixes(vault, threshold=threshold))
+    else:
+        emit(find_duplicate_groups(vault, threshold=threshold))
 
 
 @review.command("run")

@@ -104,3 +104,66 @@ def test_review_apply_and_dry_run_are_mutually_exclusive(tmp_path: Path) -> None
     )
     assert result.exit_code != 0
     assert "mutually exclusive" in result.output
+
+
+def test_review_duplicates_reports_near_dups(tmp_path: Path) -> None:
+    runner = CliRunner()
+    runner.invoke(main, ["--vault", str(tmp_path), "vault", "init"])
+    write_page(
+        tmp_path / "alpha.md",
+        page_id="alpha",
+        title="Normalizing Flows",
+        tags=["topic/density"],
+        body="## Summary\nParametric transforms for sampling. Body content A.",
+    )
+    write_page(
+        tmp_path / "alpha-1.md",
+        page_id="alpha-1",
+        title="Normalizing Flows",
+        tags=["topic/density"],
+        body="## Summary\nParametric transforms for sampling. Body content A!",
+    )
+
+    result = runner.invoke(
+        main, ["--vault", str(tmp_path), "review", "duplicates"]
+    )
+    assert result.exit_code == 0
+    payload = json.loads(result.output)
+    assert payload["threshold"] == 0.9
+    assert len(payload["groups"]) == 1
+    group = payload["groups"][0]
+    assert group["title"] == "Normalizing Flows"
+    assert group["pairs"][0]["is_duplicate"]
+
+
+def test_review_duplicates_apply_deletes_and_aliases(tmp_path: Path) -> None:
+    runner = CliRunner()
+    runner.invoke(main, ["--vault", str(tmp_path), "vault", "init"])
+    write_page(
+        tmp_path / "alpha.md",
+        page_id="alpha",
+        title="Paper X",
+        tags=["topic/density"],
+        body="## Summary\nIdentical body.",
+    )
+    write_page(
+        tmp_path / "alpha-1.md",
+        page_id="alpha-1",
+        title="Paper X",
+        tags=["topic/density"],
+        body="## Summary\nIdentical body.",
+    )
+    result = runner.invoke(
+        main, ["--vault", str(tmp_path), "review", "duplicates", "--apply"]
+    )
+    payload = json.loads(result.output)
+    assert len(payload["deleted"]) == 1
+    assert payload["deleted"][0]["path"] == "alpha-1.md"
+    assert len(payload["aliased"]) == 1
+    # Keeper now carries the dropped id as an alias.
+    from llm_wiki.frontmatter import load_page
+
+    keeper = load_page(tmp_path / "alpha.md")
+    assert "alpha-1" in (keeper.metadata.get("aliases") or [])
+    # File was actually deleted.
+    assert not (tmp_path / "alpha-1.md").exists()
