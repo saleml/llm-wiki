@@ -148,3 +148,55 @@ def test_classify_page_ignores_csv_vs_md_in_heuristic() -> None:
     )
     result = classify_page(body)
     assert result.kind == "pure-index"
+
+
+from llm_wiki.notion import (
+    attach_database_csv,
+    csv_to_markdown_table,
+    find_matching_csv,
+)
+
+
+def test_find_matching_csv_prefers_all(tmp_path: Path) -> None:
+    md = tmp_path / "Papers 2b272ea4086380f68217c321f16145ee.md"
+    md.write_text("# Papers\n")
+    (tmp_path / "Papers 2b272ea4086380f68217c321f16145ee.csv").write_text("a\nb\n")
+    (tmp_path / "Papers 2b272ea4086380f68217c321f16145ee_all.csv").write_text("c\nd\n")
+    found = find_matching_csv(md)
+    assert found is not None
+    assert "_all" in found.name
+
+
+def test_find_matching_csv_returns_none_when_missing(tmp_path: Path) -> None:
+    md = tmp_path / "Standalone.md"
+    md.write_text("# Standalone\n")
+    assert find_matching_csv(md) is None
+
+
+def test_csv_to_markdown_table_escapes_pipes(tmp_path: Path) -> None:
+    p = tmp_path / "data.csv"
+    p.write_text("Name,Note\nFoo,has|a|pipe\nBar,plain\n")
+    md = csv_to_markdown_table(p)
+    assert md.splitlines()[0] == "| Name | Note |"
+    assert md.splitlines()[1] == "| --- | --- |"
+    assert "Foo | has\\|a\\|pipe" in md
+
+
+def test_attach_database_csv_appends_data_section(tmp_path: Path) -> None:
+    md = tmp_path / "Papers.md"
+    md.write_text("# Papers\n\nBody content.\n")
+    (tmp_path / "Papers.csv").write_text("Title,Year\nFoo,2024\n")
+    new_content, csv_path = attach_database_csv(md.read_text(), md)
+    assert csv_path is not None
+    assert "Body content." in new_content
+    assert "## Data" in new_content
+    assert "| Title | Year |" in new_content
+
+
+def test_attach_database_csv_noop_when_no_csv(tmp_path: Path) -> None:
+    md = tmp_path / "Solo.md"
+    body = "# Solo\n\nJust text.\n"
+    md.write_text(body)
+    new_content, csv_path = attach_database_csv(body, md)
+    assert csv_path is None
+    assert new_content == body
