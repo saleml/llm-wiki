@@ -55,13 +55,15 @@ def parse_markdown(text: str) -> tuple[dict[str, Any], str, bool]:
 
 def render_markdown(metadata: dict[str, Any], body: str) -> str:
     ordered = order_metadata(metadata)
+    body = body.lstrip("\n").rstrip()
+    if not ordered:
+        return f"{body}\n" if body else ""
     yaml_text = yaml.safe_dump(
         ordered,
         allow_unicode=False,
         sort_keys=False,
         default_flow_style=False,
     ).strip()
-    body = body.lstrip("\n").rstrip()
     return f"{FRONTMATTER_DELIM}\n{yaml_text}\n{FRONTMATTER_DELIM}\n\n{body}\n"
 
 
