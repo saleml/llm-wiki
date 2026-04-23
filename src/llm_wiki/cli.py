@@ -9,7 +9,13 @@ from .context import AppContext
 from .frontmatter import add_field_value, load_page, set_field
 from .indexing import inspect_vault
 from .ingest import drain_inbox, find_stale_pages, ingest_paths, watch_inbox
-from .links import add_related_link, backlinks, extract_wikilinks, resolve_page
+from .links import (
+    add_related_link,
+    backlinks,
+    extract_wikilinks,
+    fix_dangling,
+    resolve_page,
+)
 from .migrate import migrate_notion
 from .review import run_review
 from .validation import validate_vault
@@ -195,6 +201,27 @@ def links_extract(app: AppContext, file: str) -> None:
 @click.pass_obj
 def links_backlinks(app: AppContext, page_id: str) -> None:
     emit({"page_id": page_id, "backlinks": backlinks(app.existing_vault(), page_id)})
+
+
+@links.command("fix-dangling")
+@click.option(
+    "--create-stubs/--no-create-stubs",
+    default=False,
+    help="Create stub canonical pages for each unresolved target so inbound wikilinks resolve.",
+)
+@click.option(
+    "--stub-dir",
+    default="stubs",
+    show_default=True,
+    help="Directory (relative to vault) where stubs are written when --create-stubs is set. Use '.' for vault root.",
+)
+@click.pass_obj
+def links_fix_dangling_cmd(app: AppContext, create_stubs: bool, stub_dir: str) -> None:
+    emit(
+        fix_dangling(
+            app.existing_vault(), create_stubs=create_stubs, stub_dir=stub_dir
+        )
+    )
 
 
 @links.command("add-related")

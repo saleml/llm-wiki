@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .frontmatter import load_page
+from .frontmatter import load_page, render_markdown
 from .markdown import append_to_section
 from .vault import all_markdown_files, canonical_markdown_files
 
@@ -123,6 +123,109 @@ def add_related_link(vault: Path, path: Path, target_id: str, label: str | None 
         page.body = updated_body
         page.write()
     return {"path": str(path), "changed": changed, "entry": bullet, "target_id": canonical_id}
+
+
+def known_ref_set(vault: Path) -> set[str]:
+    """Build the set of lowercased ids + aliases usable as wikilink targets."""
+
+    refs: set[str] = set()
+    for path in canonical_markdown_files(vault):
+        try:
+            page = load_page(path)
+        except Exception:  # noqa: BLE001
+            continue
+        page_id = str(page.metadata.get("id") or "").strip()
+        if page_id:
+            refs.add(page_id.lower())
+        aliases = page.metadata.get("aliases") or []
+        if isinstance(aliases, list):
+            for alias in aliases:
+                refs.add(str(alias).lower())
+    return refs
+
+
+def find_dangling_wikilinks(vault: Path) -> list[dict[str, Any]]:
+    """Return unresolved wikilinks grouped by target."""
+
+    known = known_ref_set(vault)
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for path in all_markdown_files(vault):
+        try:
+            page = load_page(path)
+        except Exception:  # noqa: BLE001
+            continue
+        rel = str(path.relative_to(vault))
+        for link in extract_wikilinks(page.body):
+            if link.target.lower() in known:
+                continue
+            grouped.setdefault(link.target, []).append(
+                {"path": rel, "line": link.line, "label": link.label}
+            )
+    return [
+        {"target": target, "count": len(occs), "occurrences": occs}
+        for target, occs in sorted(grouped.items())
+    ]
+
+
+def _stub_slug(target: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", target.lower()).strip("-")
+    return slug or "stub"
+
+
+def create_stub_page(
+    vault: Path, target: str, stub_dir: str = "stubs"
+) -> dict[str, Any]:
+    """Create a stub canonical page so `[[target]]` resolves via alias."""
+
+    slug = _stub_slug(target)
+    stub_root = vault / stub_dir if stub_dir not in (".", "") else vault
+    stub_path = stub_root / f"{slug}.md"
+    record: dict[str, Any] = {
+        "target": target,
+        "stub_path": str(stub_path.relative_to(vault)),
+    }
+    if stub_path.exists():
+        record["created"] = False
+        record["reason"] = "already exists"
+        return record
+    stub_path.parent.mkdir(parents=True, exist_ok=True)
+    metadata = {
+        "id": slug,
+        "title": target,
+        "aliases": [target],
+        "tags": ["status/stub"],
+    }
+    body = (
+        f"# {target}\n\n"
+        "## Summary\n"
+        f"Stub created to resolve incoming wikilinks to `[[{target}]]`. "
+        "Replace this body with real content when available.\n\n"
+        "## Related\n"
+    )
+    stub_path.write_text(render_markdown(metadata, body), encoding="utf-8")
+    record["created"] = True
+    record["id"] = slug
+    return record
+
+
+def fix_dangling(
+    vault: Path,
+    *,
+    create_stubs: bool = False,
+    stub_dir: str = "stubs",
+) -> dict[str, Any]:
+    dangling = find_dangling_wikilinks(vault)
+    created: list[dict[str, Any]] = []
+    if create_stubs:
+        for entry in dangling:
+            created.append(create_stub_page(vault, entry["target"], stub_dir))
+    return {
+        "dangling": dangling,
+        "dangling_count": len(dangling),
+        "total_occurrences": sum(entry["count"] for entry in dangling),
+        "created_stubs": created,
+        "stubs_created_count": sum(1 for r in created if r.get("created")),
+    }
 
 
 def link_graph(vault: Path) -> dict[str, set[str]]:
