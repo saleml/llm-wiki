@@ -207,9 +207,21 @@ def migrate() -> None:
 
 @migrate.command("notion")
 @click.option("--apply/--no-apply", default=False, help="Write changes (default is dry-run).")
+@click.option(
+    "--include-orphans/--no-include-orphans",
+    default=False,
+    help="Also migrate pages without frontmatter (e.g. Notion sub-page attachments), "
+    "inheriting tags from their parent page.",
+)
 @click.pass_obj
-def migrate_notion_cmd(app: AppContext, apply: bool) -> None:
-    emit(migrate_notion(app.existing_vault(), apply_changes=apply))
+def migrate_notion_cmd(app: AppContext, apply: bool, include_orphans: bool) -> None:
+    emit(
+        migrate_notion(
+            app.existing_vault(),
+            apply_changes=apply,
+            include_orphans=include_orphans,
+        )
+    )
 
 
 @main.group()

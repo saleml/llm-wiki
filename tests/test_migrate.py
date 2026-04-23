@@ -142,6 +142,36 @@ def test_migrate_notion_is_idempotent(tmp_path: Path) -> None:
     assert payload["already_clean_count"] == 3
 
 
+def test_migrate_notion_include_orphans_inherits_parent_tags(tmp_path: Path) -> None:
+    setup_vault(tmp_path)
+    # Rename the assets subpage to match the parent-slug pattern we use at scale.
+    (tmp_path / "assets" / "raw-subpage.md").unlink()
+    orphan_path = tmp_path / "assets" / "bayesian-gflownets__Follow_up_note_abc123.md"
+    orphan_path.write_text(
+        "# Follow-up note\n\nMore details about the parent concept.\n",
+        encoding="utf-8",
+    )
+    runner = CliRunner()
+    runner.invoke(main, ["--vault", str(tmp_path), "migrate", "notion", "--apply"])
+    result = runner.invoke(
+        main,
+        ["--vault", str(tmp_path), "migrate", "notion", "--apply", "--include-orphans"],
+    )
+    assert result.exit_code == 0
+    payload = parse_output(result)
+    assert payload["include_orphans"] is True
+    assert payload["migrated_count"] == 1  # only the orphan
+
+    page = load_page(orphan_path)
+    assert page.metadata["id"] == "bayesian-gflownets-follow-up-note-abc123"
+    assert page.metadata["title"] == "Follow-up note"
+    tags = page.metadata["tags"]
+    # inherited from parent + the subpage marker
+    assert "topic/gflownets" in tags
+    assert "topic/bayesian" in tags
+    assert "type/notion-subpage" in tags
+
+
 def test_pdf_and_html_ingest(tmp_path: Path) -> None:
     runner = CliRunner()
     runner.invoke(main, ["--vault", str(tmp_path), "vault", "init"])
