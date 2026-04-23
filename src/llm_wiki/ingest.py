@@ -22,16 +22,30 @@ def ingest_paths(vault: Path, paths: list[Path]) -> dict[str, Any]:
         if source.suffix.lower() not in SUPPORTED_SUFFIXES:
             raise ValueError(f"Unsupported source type: {source.suffix}")
 
+        source_sha = hashlib.sha256(source.read_bytes()).hexdigest()
         stored_path = unique_source_path(vault, source)
-        stored_path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, stored_path)
+        already_ingested = False
+        if stored_path.exists():
+            existing_sha = hashlib.sha256(stored_path.read_bytes()).hexdigest()
+            if existing_sha == source_sha:
+                already_ingested = True
+            else:
+                raise ValueError(
+                    f"Hash-prefix collision at {stored_path.relative_to(vault)}: "
+                    "existing stored source has different content than the new source. "
+                    "Remove or rename the conflicting file before re-ingesting."
+                )
+        else:
+            stored_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, stored_path)
 
         record = {
             "original_path": str(source),
             "stored_path": str(stored_path.relative_to(vault)),
-            "sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+            "sha256": source_sha,
             "source_type": source.suffix.lower().lstrip("."),
             "suggested_title": guess_title(source),
+            "already_ingested": already_ingested,
         }
 
         suffix = source.suffix.lower()
@@ -45,15 +59,13 @@ def ingest_paths(vault: Path, paths: list[Path]) -> dict[str, Any]:
             text = source.read_text(encoding="utf-8", errors="ignore")
             record["preview"] = excerpt(text)
 
-        append_log(
-            vault,
-            "ingest",
-            source.name,
-            lines=[
-                f"- source: {source}",
-                f"- stored: {stored_path.relative_to(vault)}",
-            ],
-        )
+        log_lines = [
+            f"- source: {source}",
+            f"- stored: {stored_path.relative_to(vault)}",
+        ]
+        if already_ingested:
+            log_lines.append("- already_ingested: true")
+        append_log(vault, "ingest", source.name, lines=log_lines)
         record["index_refresh_recommended"] = True
         records.append(record)
     return {"ingested": records}
