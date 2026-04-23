@@ -20,6 +20,8 @@ def migrate_notion(
     apply_changes: bool,
     include_orphans: bool = False,
     prefix_by_folder: bool = False,
+    dedupe: bool = False,
+    dedupe_threshold: float = 0.9,
 ) -> dict[str, Any]:
     pages = canonical_markdown_files(vault)
     migrated: list[dict[str, Any]] = []
@@ -81,10 +83,12 @@ def migrate_notion(
             ],
         )
 
-    return {
+    report: dict[str, Any] = {
         "vault": str(vault),
         "dry_run": not apply_changes,
         "include_orphans": include_orphans,
+        "prefix_by_folder": prefix_by_folder,
+        "dedupe": dedupe,
         "total_pages": len(pages),
         "migrated_count": len(migrated),
         "already_clean_count": already_clean,
@@ -94,6 +98,20 @@ def migrate_notion(
         "skipped_no_frontmatter": skipped_no_frontmatter,
         "skipped_malformed": skipped_malformed,
     }
+
+    if apply_changes and dedupe:
+        from .review import apply_duplicate_fixes, apply_title_disambiguation
+
+        dedupe_report = apply_duplicate_fixes(vault, threshold=dedupe_threshold)
+        disambig_report = apply_title_disambiguation(vault)
+        report["dedupe_report"] = {
+            "threshold": dedupe_threshold,
+            "deleted": dedupe_report.get("deleted", []),
+            "aliased": dedupe_report.get("aliased", []),
+            "disambiguated": disambig_report["disambiguated"],
+        }
+
+    return report
 
 
 def plan_page(

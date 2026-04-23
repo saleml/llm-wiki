@@ -282,12 +282,27 @@ def migrate() -> None:
     help="Derive page ids as '<first-folder>/<slug>' instead of '<slug>' alone, "
     "to avoid collisions between same-stem files in different folders.",
 )
+@click.option(
+    "--dedupe/--no-dedupe",
+    default=False,
+    help="After migrating, merge near-duplicate pages (delete + alias) and disambiguate "
+    "remaining same-title pages by appending filename or parent suffix.",
+)
+@click.option(
+    "--dedupe-threshold",
+    type=float,
+    default=0.9,
+    show_default=True,
+    help="Body-similarity threshold used by --dedupe.",
+)
 @click.pass_obj
 def migrate_notion_cmd(
     app: AppContext,
     apply: bool,
     include_orphans: bool,
     prefix_by_folder: bool,
+    dedupe: bool,
+    dedupe_threshold: float,
 ) -> None:
     emit(
         migrate_notion(
@@ -295,6 +310,8 @@ def migrate_notion_cmd(
             apply_changes=apply,
             include_orphans=include_orphans,
             prefix_by_folder=prefix_by_folder,
+            dedupe=dedupe,
+            dedupe_threshold=dedupe_threshold,
         )
     )
 

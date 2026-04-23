@@ -181,6 +181,72 @@ def test_migrate_notion_prefix_by_folder_avoids_id_collision(tmp_path: Path) -> 
     assert page_ops.metadata["id"] == "ops/a"
 
 
+def test_migrate_notion_dedupe_flag_merges_and_disambiguates(tmp_path: Path) -> None:
+    runner = CliRunner()
+    runner.invoke(main, ["--vault", str(tmp_path), "vault", "init"])
+    # Two near-identical pages that will collapse to one canonical + alias.
+    same_body = "Parametric transformations for sampling. Body content shared between near-duplicates."
+    (tmp_path / "paper.md").write_text(
+        "---\n"
+        'description: "Near dup A"\n'
+        'tags:\n  - topic/test\n'
+        "---\n\n"
+        f"# Paper\n\n{same_body}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "paper-1.md").write_text(
+        "---\n"
+        'description: "Near dup B"\n'
+        'tags:\n  - topic/test\n'
+        "---\n\n"
+        f"# Paper\n\n{same_body}\n",
+        encoding="utf-8",
+    )
+    # Two distinct pages whose bodies are different but titles identical
+    # → title disambiguation (no merge).
+    (tmp_path / "alpha.md").write_text(
+        "---\n"
+        'description: "Concept A"\n'
+        'tags:\n  - topic/test\n'
+        "---\n\n"
+        "# Concept\n\nAn entirely different explanation.\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "beta.md").write_text(
+        "---\n"
+        'description: "Concept B"\n'
+        'tags:\n  - topic/test\n'
+        "---\n\n"
+        "# Concept\n\nYet another, unrelated body.\n",
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(
+        main,
+        [
+            "--vault",
+            str(tmp_path),
+            "migrate",
+            "notion",
+            "--apply",
+            "--dedupe",
+        ],
+    )
+    assert result.exit_code == 0
+    payload = parse_output(result)
+    dedupe = payload["dedupe_report"]
+    assert len(dedupe["deleted"]) == 1
+    assert dedupe["deleted"][0]["path"] == "paper-1.md"
+    assert any(
+        entry["new_title"].endswith("(alpha)") or entry["new_title"].endswith("(beta)")
+        for entry in dedupe["disambiguated"]
+    )
+    assert not (tmp_path / "paper-1.md").exists()
+
+    validate = runner.invoke(main, ["--vault", str(tmp_path), "validate", "run"])
+    assert validate.exit_code == 0
+
+
 def test_migrate_notion_include_orphans_inherits_parent_tags(tmp_path: Path) -> None:
     setup_vault(tmp_path)
     # Rename the assets subpage to match the parent-slug pattern we use at scale.

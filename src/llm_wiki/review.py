@@ -280,6 +280,46 @@ def apply_duplicate_fixes(
     return report
 
 
+def apply_title_disambiguation(vault: Path) -> dict[str, Any]:
+    """Append a filename- or parent-derived suffix to titles that collide.
+
+    For pages tagged `type/notion-subpage` with a `<parent>__...` filename,
+    the suffix is ` — <parent-slug>`. For everything else, the suffix is
+    the filename stem in parentheses.
+    """
+
+    buckets: defaultdict[str, list[tuple[Path, Any]]] = defaultdict(list)
+    for path in canonical_markdown_files(vault):
+        try:
+            page = load_page(path)
+        except Exception:  # noqa: BLE001
+            continue
+        title = str(page.metadata.get("title") or "").strip()
+        if title:
+            buckets[title.lower()].append((path, page))
+
+    touched: list[dict[str, Any]] = []
+    for title_lower, members in buckets.items():
+        if len(members) < 2:
+            continue
+        for path, page in members:
+            tags = [str(tag) for tag in (page.metadata.get("tags") or [])]
+            current = str(page.metadata.get("title") or "").strip()
+            if "type/notion-subpage" in tags and "__" in path.stem:
+                suffix = f" — {path.stem.split('__', 1)[0]}"
+            else:
+                suffix = f" ({path.stem})"
+            if suffix in current:
+                continue
+            new_title = current + suffix
+            page.metadata["title"] = new_title
+            page.write()
+            touched.append(
+                {"path": str(path.relative_to(vault)), "new_title": new_title}
+            )
+    return {"disambiguated": touched}
+
+
 def build_recommendations(vault: Path) -> list[dict[str, Any]]:
     pages = canonical_markdown_files(vault)
     titles: defaultdict[str, list[str]] = defaultdict(list)
