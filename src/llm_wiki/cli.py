@@ -7,7 +7,7 @@ import click
 
 from .context import AppContext
 from .frontmatter import add_field_value, load_page, set_field
-from .indexing import inspect_vault
+from .indexing import GRAPH_EXPORT_FORMATS, export_graph, inspect_vault
 from .ingest import drain_inbox, find_stale_pages, ingest_paths, watch_inbox
 from .links import (
     add_related_link,
@@ -247,6 +247,36 @@ def index() -> None:
 @click.pass_obj
 def index_inspect(app: AppContext) -> None:
     emit(inspect_vault(app.existing_vault()))
+
+
+@index.group("graph")
+def index_graph() -> None:
+    """Link-graph operations."""
+
+
+@index_graph.command("export")
+@click.option(
+    "--format",
+    "fmt",
+    type=click.Choice(list(GRAPH_EXPORT_FORMATS), case_sensitive=False),
+    default="mermaid",
+    show_default=True,
+)
+@click.option(
+    "--out",
+    type=click.Path(path_type=Path, dir_okay=False),
+    default=None,
+    help="Write the output to this file instead of stdout.",
+)
+@click.pass_obj
+def index_graph_export(app: AppContext, fmt: str, out: Path | None) -> None:
+    text = export_graph(app.existing_vault(), fmt)
+    if out is None:
+        click.echo(text, nl=False)
+    else:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8")
+        emit({"format": fmt, "out": str(out), "bytes": len(text.encode("utf-8"))})
 
 
 @main.group()
