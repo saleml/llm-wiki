@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}LLM not configured · llm-wiki{% endblock %}
+{% block content %}
+<h2 class="text-2xl font-semibold mb-2 text-yellow-300">Anthropic API not configured</h2>
+<p class="text-sm text-gray-400 mb-6 max-w-2xl">
+  This action calls Claude (one request per source file), but the server
+  doesn't have access to the API yet. Reason:
+</p>
+
+<pre class="bg-gray-900 border border-yellow-700/40 rounded p-3 text-sm text-yellow-200 mb-6 max-w-2xl">{{ reason }}</pre>
+
+<h3 class="text-sm font-semibold mb-2">Fix it</h3>
+<ol class="list-decimal pl-6 text-sm text-gray-300 space-y-1 max-w-2xl">
+  <li>
+    Get an API key from
+    <a class="text-indigo-400 hover:underline" href="https://console.anthropic.com/" target="_blank">console.anthropic.com</a>.
+  </li>
+  <li>
+    Export it before launching the UI:
+    <pre class="bg-gray-950 border border-gray-800 rounded mt-1 p-2 text-xs font-mono text-gray-200 inline-block">export ANTHROPIC_API_KEY=sk-ant-…</pre>
+  </li>
+  <li>
+    Restart the server: stop the running <code>llm-wiki ui</code> with
+    Ctrl+C and re-run with the key set.
+  </li>
+</ol>
+
+<p class="mt-6 text-xs text-gray-500 max-w-2xl">
+  The non-LLM views (Tags, Review &amp; dedupe, Reorganize, Health) keep
+  working without a key — those use only deterministic primitives.
+</p>
+
+<p class="mt-4 text-sm"><a href="/" class="text-indigo-400 hover:underline">← back to home</a></p>
+{% endblock %}

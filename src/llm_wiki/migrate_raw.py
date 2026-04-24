@@ -61,6 +61,16 @@ def load_state(vault: Path) -> dict[str, Any]:
         return {"version": STATE_VERSION, "plan": {}, "records": {}}
     data.setdefault("plan", {})
     data.setdefault("records", {})
+    # Errored plan entries are retried on the next run — otherwise a transient
+    # failure (bad API key, network blip) would freeze that page forever.
+    data["plan"] = {
+        k: v
+        for k, v in data["plan"].items()
+        if v.get("skipped_reason") != "error"
+    }
+    data["records"] = {
+        k: v for k, v in data["records"].items() if not v.get("error")
+    }
     return data
 
 

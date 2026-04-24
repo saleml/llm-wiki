@@ -30,6 +30,29 @@ def _client(request: Request):
     return factory()
 
 
+def _llm_or_error_page(request: Request):
+    """Return (client, None) or (None, error_response) for LLM-required routes."""
+
+    factory = request.app.state.client_factory
+    if factory is not None:
+        return factory(), None
+    from ...llm import has_anthropic_credentials
+
+    ok, reason = has_anthropic_credentials()
+    if not ok:
+        templates = request.app.state.templates
+        response = templates.TemplateResponse(
+            request,
+            "errors/needs_llm.html",
+            {"reason": reason},
+            status_code=503,
+        )
+        return None, response
+    from ...llm import build_anthropic_client
+
+    return build_anthropic_client(), None
+
+
 @router.get("/ingest")
 def ingest_form(request: Request):
     templates = request.app.state.templates
@@ -55,9 +78,12 @@ def ingest_start(
     if not source_path.is_dir():
         raise HTTPException(status_code=400, detail=f"Not a directory: {source_path}")
 
+    client, err_response = _llm_or_error_page(request)
+    if err_response is not None:
+        return err_response
+
     job = reg.create(source_root=str(source_path), vault=str(vault))
     excludes = [pat.strip() for pat in exclude.splitlines() if pat.strip()]
-    client = _client(request)
 
     def _target(job):
         from ...migrate_raw import migrate_notion_raw
@@ -171,10 +197,13 @@ async def ingest_apply(request: Request, job_id: str):
             entry.pop("user_skipped", None)
     save_state(Path(job.vault), state)
 
+    client, err_response = _llm_or_error_page(request)
+    if err_response is not None:
+        return err_response
+
     job.phase = "writing"
     job.progress = 0
     job.records.clear()
-    client = _client(request)
 
     def _target(job):
         from ...migrate_raw import migrate_notion_raw

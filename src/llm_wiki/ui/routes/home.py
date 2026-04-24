@@ -37,18 +37,36 @@ def _vault_stats(vault: Path) -> dict:
 
 @router.get("/api/health")
 def api_health(request: Request) -> dict:
+    from ...llm import has_anthropic_credentials
+
     vault = request.app.state.vault
     info = vault_info(vault)
-    return {"ok": True, "vault": str(vault), "schema_version": info["schema_version"]}
+    if request.app.state.client_factory is not None:
+        llm_ok, llm_reason = True, None
+    else:
+        llm_ok, llm_reason = has_anthropic_credentials()
+    return {
+        "ok": True,
+        "vault": str(vault),
+        "schema_version": info["schema_version"],
+        "llm_ok": llm_ok,
+        "llm_reason": llm_reason,
+    }
 
 
 @router.get("/")
 def home(request: Request):
+    from ...llm import has_anthropic_credentials
+
     templates = request.app.state.templates
     vault: Path = request.app.state.vault
     info = vault_info(vault)
     stats = _vault_stats(vault)
     validation = validate_vault(vault)
+    llm_ok, llm_reason = has_anthropic_credentials()
+    if request.app.state.client_factory is not None:
+        # tests / programmatic use override the real client construction
+        llm_ok, llm_reason = True, None
     return templates.TemplateResponse(
         request,
         "home.html",
@@ -61,5 +79,7 @@ def home(request: Request):
                 "errors": validation["error_count"],
                 "warnings": validation["warning_count"],
             },
+            "llm_ok": llm_ok,
+            "llm_reason": llm_reason,
         },
     )

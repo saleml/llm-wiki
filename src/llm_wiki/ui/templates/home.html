@@ -1,6 +1,16 @@
 {% extends "base.html" %}
 {% block title %}Home · llm-wiki{% endblock %}
 {% block content %}
+{% if not llm_ok %}
+<div class="bg-yellow-900/40 border border-yellow-700 text-yellow-200 rounded px-4 py-3 mb-6 text-sm">
+  <strong>Anthropic API not configured —</strong> {{ llm_reason }}.
+  The Ingest and Notion-import flows will refuse to start until this is fixed.
+  Tags, Review, Reorganize, and Health work without a key.
+  <span class="block mt-1 text-xs text-yellow-300/80">
+    Stop the server (Ctrl+C), <code>export ANTHROPIC_API_KEY=sk-ant-…</code>, then re-run <code>llm-wiki ui</code>.
+  </span>
+</div>
+{% endif %}
 <h2 class="text-2xl font-semibold mb-6">Overview</h2>
 
 <section class="grid grid-cols-4 gap-4 mb-8">

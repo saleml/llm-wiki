@@ -213,17 +213,26 @@ def _fallback_title(hint: str | None) -> str:
     return os.path.basename(hint).replace("-", " ").replace("_", " ").title() or "Untitled"
 
 
+def has_anthropic_credentials() -> tuple[bool, str | None]:
+    """Return (ok, reason) for whether a real Anthropic client can be built."""
+
+    try:
+        import anthropic  # noqa: F401
+    except ImportError:
+        return False, "the `anthropic` package is not installed (pip install anthropic)"
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        return False, "ANTHROPIC_API_KEY is not set in the environment"
+    return True, None
+
+
 def build_anthropic_client() -> Any:
     """Construct a real ``anthropic.Anthropic`` client using ``ANTHROPIC_API_KEY``."""
 
-    try:
-        import anthropic
-    except ImportError as exc:  # pragma: no cover - exercised only in real envs
-        raise RuntimeError(
-            "The `anthropic` package is required. Install with `pip install anthropic`."
-        ) from exc
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        raise RuntimeError("ANTHROPIC_API_KEY is not set.")
+    ok, reason = has_anthropic_credentials()
+    if not ok:
+        raise RuntimeError(f"Cannot build Anthropic client: {reason}.")
+    import anthropic
+
     return anthropic.Anthropic()
 
 

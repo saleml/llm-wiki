@@ -62,15 +62,15 @@ def notion_start(request: Request, source: str = Form(...)):
     path = Path(source).expanduser().resolve()
     if not path.is_dir():
         raise HTTPException(status_code=400, detail=f"Not a directory: {path}")
-    # Re-use the generic /ingest POST path by redirecting through it.
-    # Keep the route idempotent and give users Notion-flavored defaults.
-    exclude_blob = "\n".join(DEFAULT_EXCLUDES)
-    from .ingest import _client, _registry
+    from .ingest import _llm_or_error_page, _registry
 
     vault = request.app.state.vault
+    client, err_response = _llm_or_error_page(request)
+    if err_response is not None:
+        return err_response
+
     reg = _registry(request)
     job = reg.create(source_root=str(path), vault=str(vault))
-    client = _client(request)
 
     def _target(job):
         from ...migrate_raw import _iter_markdown, migrate_notion_raw
