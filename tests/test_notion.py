@@ -283,3 +283,32 @@ def test_collect_unreferenced_assets_copies_media(tmp_path: Path) -> None:
     assert (assets / "a.png").exists()
     # id-suffixed source file should have its suffix stripped.
     assert (assets / "b.pdf").exists()
+
+
+def test_collect_unreferenced_assets_picks_up_office_docs(tmp_path: Path) -> None:
+    source = tmp_path / "export"
+    assets = tmp_path / "vault" / "assets"
+    source.mkdir()
+    for name in (
+        "deck.pptx",
+        "talk.key",
+        "data.xlsx",
+        "draft.docx",
+        "audio.mp3",
+        "bundle.zip",
+    ):
+        (source / name).write_bytes(b"x")
+    (source / "ignore.json").write_text("{}")
+
+    records = collect_unreferenced_assets(source, assets)
+    copied_names = sorted(Path(r["source"]).name for r in records)
+    # all six attachments swept; .json deliberately ignored
+    assert copied_names == [
+        "audio.mp3",
+        "bundle.zip",
+        "data.xlsx",
+        "deck.pptx",
+        "draft.docx",
+        "talk.key",
+    ]
+    assert not (assets / "ignore.json").exists()

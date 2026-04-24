@@ -267,8 +267,18 @@ def attach_database_csv(content: str, md_path: Path) -> tuple[str, Path | None]:
 # ── Asset handling ─────────────────────────────────────────────────────────
 
 _MEDIA_SUFFIXES = {
-    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg",
-    ".pdf", ".mp4", ".mov", ".webm", ".avif",
+    # Images and video.
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".heic", ".avif",
+    ".mp4", ".mov", ".webm", ".m4v",
+    # Documents that Notion attaches to pages.
+    ".pdf",
+    ".pptx", ".ppt", ".key",
+    ".xlsx", ".xls", ".numbers", ".ods",
+    ".docx", ".doc", ".odt", ".rtf", ".pages",
+    # Audio.
+    ".mp3", ".wav", ".m4a", ".ogg",
+    # Archives, occasionally attached.
+    ".zip",
 }
 # Match ![alt](url) and [text](url) while capturing the image flag, label,
 # and url separately so the rewriter can emit wikilinks for known targets.
