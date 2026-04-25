@@ -381,6 +381,43 @@ def test_migrate_notion_raw_skips_empty_untitled_stub(tmp_path: Path) -> None:
     assert client.calls == []
 
 
+def test_migrate_notion_raw_does_not_emit_duplicate_h1(tmp_path: Path) -> None:
+    """Ensure pass 2 strips the leading '# Title' from the original body
+    so the canonical page doesn't end up with two H1 lines (the
+    suggestion-title one + the body's own H1)."""
+
+    vault = _init_vault(tmp_path)
+    src = tmp_path / "export"
+    src.mkdir()
+    (src / "Page 2b272ea4086380f68217c321f16145ee.md").write_text(
+        "# Source Page Title\n\nReal body content under the H1.\n",
+        encoding="utf-8",
+    )
+
+    def _builder(_):
+        return json.dumps({
+            "filename": "page",
+            "title": "Source Page Title",
+            "description": "",
+            "summary": "",
+            "tags": [],
+        })
+
+    client = _StubClient(_builder)
+    migrate_notion_raw(
+        vault=vault, source_root=src, apply_changes=True, client=client
+    )
+
+    body = (vault / "page.md").read_text(encoding="utf-8")
+    # Body part of the page (after frontmatter) should contain exactly one
+    # '# Source Page Title' line, not two.
+    body_part = body.split("---", 2)[-1]
+    import re
+    h1_count = len(re.findall(r"^# Source Page Title$", body_part, re.MULTILINE))
+    assert h1_count == 1, f"expected 1 leading H1, found {h1_count}\n---\n{body_part}"
+    assert "Real body content" in body_part
+
+
 def test_migrate_notion_raw_preserves_child_wikilinks_on_mixed_index(
     tmp_path: Path,
 ) -> None:

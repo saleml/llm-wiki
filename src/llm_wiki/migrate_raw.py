@@ -128,12 +128,24 @@ def _write_csv_report(vault: Path, records: dict[str, dict[str, Any]]) -> Path:
     return path
 
 
+_LEADING_H1_RE = __import__("re").compile(r"^\s*# (?!#)[^\n]*\n+")
+
+
+def _strip_leading_h1(body: str) -> str:
+    """Drop the first '# title' line (and following blank lines) if present."""
+
+    return _LEADING_H1_RE.sub("", body.lstrip("\n"), count=1)
+
+
 def _compose_page_body(suggestion: Suggestion, body: str) -> str:
     title = suggestion.title or "Untitled"
     parts = [f"# {title}", ""]
     if suggestion.summary:
         parts.extend(["## Summary", suggestion.summary.strip(), ""])
-    parts.extend([body.strip(), ""])
+    # Strip any leading '# Page Title' from the source body; otherwise we
+    # double-print the title (the LLM-suggested one above plus the
+    # original H1 from the Notion export).
+    parts.extend([_strip_leading_h1(body).strip(), ""])
     parts.extend(["## Related", ""])
     return "\n".join(parts).rstrip() + "\n"
 
