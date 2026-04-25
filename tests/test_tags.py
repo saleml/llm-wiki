@@ -94,3 +94,65 @@ def test_tags_ui_renders_and_renames(tmp_path: Path) -> None:
     )
     page_a = load_page(vault / "a.md")
     assert "topic/reinforcement-learning" in page_a.metadata["tags"]
+
+
+def _make_stub_factory(payload: dict) -> object:
+    import json
+    from types import SimpleNamespace
+
+    class _Resp:
+        def __init__(self, t: str):
+            self.content = [SimpleNamespace(text=t)]
+
+    class _Client:
+        def __init__(self):
+            self.calls = []
+            self.messages = SimpleNamespace(create=self._create)
+
+        def _create(self, **kw):
+            self.calls.append(kw)
+            return _Resp(json.dumps(payload))
+
+    return lambda: _Client()
+
+
+def test_tags_suggest_merges_renders_groups(tmp_path: Path) -> None:
+    vault = _seed(tmp_path)
+    factory = _make_stub_factory({
+        "merges": [
+            {
+                "target": "rl",
+                "sources": ["reinforcement"],
+                "reason": "RL is shorter; reinforcement is a fragment",
+            }
+        ]
+    })
+    app = create_app(vault, client_factory=factory)
+    client = TestClient(app)
+    response = client.post(
+        "/tags/suggest-merges",
+        data={"prefix": "topic", "target_count": "5"},
+    )
+    assert response.status_code == 200
+    assert "Apply this merge" in response.text
+    assert "topic/rl" in response.text
+    assert "reinforcement" in response.text
+
+
+def test_tags_apply_merge_consolidates(tmp_path: Path) -> None:
+    vault = _seed(tmp_path)
+    app = create_app(vault)
+    client = TestClient(app)
+    response = client.post(
+        "/tags/apply-merge",
+        data={
+            "prefix": "topic",
+            "target": "rl",
+            "sources": "reinforcement",
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    page_b = load_page(vault / "b.md")
+    assert "topic/rl" in page_b.metadata["tags"]
+    assert "topic/reinforcement" not in page_b.metadata["tags"]

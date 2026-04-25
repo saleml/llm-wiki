@@ -5,6 +5,10 @@ from pathlib import Path
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import RedirectResponse
 
+from ...ai_suggest import (
+    serialize_merge_groups,
+    suggest_tag_merges,
+)
 from ...tags import extract_taxonomy, merge_tags, rename_tag, tag_distribution
 
 
@@ -51,4 +55,61 @@ def tags_extract(request: Request, min_count: str = Form("1")):
         min_count_i = 1
     result = extract_taxonomy(vault, min_count=min_count_i)
     request.app.state.last_tag_result = result
+    return RedirectResponse(url="/tags", status_code=303)
+
+
+@router.post("/tags/suggest-merges")
+def tags_suggest_merges(
+    request: Request,
+    prefix: str = Form(...),
+    target_count: str = Form(...),
+):
+    """HTMX-driven endpoint: ask Claude for merge groups under a prefix."""
+
+    from .ingest import _llm_or_error_page
+
+    vault = request.app.state.vault
+    templates = request.app.state.templates
+    client, err = _llm_or_error_page(request)
+    if err is not None:
+        return err
+
+    try:
+        target = max(1, int(target_count))
+    except ValueError:
+        target = 50
+    dist = tag_distribution(vault)
+    entries = dict(dist["by_prefix"]).get(prefix, [])
+    groups = suggest_tag_merges(
+        client,
+        prefix=prefix,
+        tags_with_counts=entries,
+        target_count=target,
+    )
+    return templates.TemplateResponse(
+        request,
+        "tags/_merge_suggestions.html",
+        {
+            "prefix": prefix,
+            "target": target,
+            "current_count": len(entries),
+            "groups": groups,
+        },
+    )
+
+
+@router.post("/tags/apply-merge")
+def tags_apply_merge(
+    request: Request,
+    prefix: str = Form(...),
+    target: str = Form(...),
+    sources: str = Form(...),
+):
+    """Apply one Claude-suggested merge: <sources>/<prefix> → <target>/<prefix>."""
+
+    vault = request.app.state.vault
+    src_list = [f"{prefix}/{s.strip()}" for s in sources.split(",") if s.strip()]
+    dest_full = f"{prefix}/{target.strip()}"
+    result = merge_tags(vault, src_list, dest_full)
+    request.app.state.last_tag_result = {"op": "ai-merge", **result}
     return RedirectResponse(url="/tags", status_code=303)

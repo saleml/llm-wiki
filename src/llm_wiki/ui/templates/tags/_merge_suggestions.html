@@ -1,0 +1,39 @@
+{% if groups %}
+<div class="mt-4 bg-gray-900 border border-emerald-700/40 rounded p-4">
+  <p class="text-sm text-gray-300 mb-3">
+    Claude proposes <strong>{{ groups | length }}</strong> merge group{{ '' if groups|length == 1 else 's' }}
+    for <code>{{ prefix }}/</code>
+    (target: ≤ {{ target }} tags · current: {{ current_count }}).
+  </p>
+  <div class="space-y-2">
+    {% for g in groups %}
+    <details class="bg-gray-950 border border-gray-800 rounded">
+      <summary class="cursor-pointer px-3 py-2 text-sm flex items-center gap-2">
+        <span class="font-mono text-emerald-300">{{ prefix }}/{{ g.target }}</span>
+        <span class="text-gray-500">←</span>
+        <span class="font-mono text-yellow-300 text-xs">{{ g.sources | join(', ') }}</span>
+      </summary>
+      <div class="px-3 py-2 border-t border-gray-800 text-xs text-gray-400 space-y-2">
+        {% if g.reason %}
+        <p>{{ g.reason }}</p>
+        {% endif %}
+        <form method="post" action="/tags/apply-merge" class="flex items-center gap-2">
+          <input type="hidden" name="prefix" value="{{ prefix }}">
+          <input type="hidden" name="target" value="{{ g.target }}">
+          <input type="hidden" name="sources" value="{{ g.sources | join(',') }}">
+          <button class="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 rounded text-xs">
+            Apply this merge
+          </button>
+          <span class="text-gray-500">{{ g.sources | length }} source{{ '' if g.sources|length == 1 else 's' }} → {{ g.target }}</span>
+        </form>
+      </div>
+    </details>
+    {% endfor %}
+  </div>
+</div>
+{% else %}
+<div class="mt-4 bg-gray-900 border border-gray-800 rounded p-4 text-sm text-gray-400">
+  No merge candidates returned. Try lowering the target count, or the
+  current set already looks distinct to the LLM.
+</div>
+{% endif %}
