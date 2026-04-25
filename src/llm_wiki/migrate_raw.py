@@ -229,7 +229,9 @@ def _page_metadata(
         parent_tag = f"parent/{parent_id}"
         if parent_tag not in meta["tags"]:
             meta["tags"].append(parent_tag)
-        meta["parent"] = parent_id
+        # Obsidian renders frontmatter `[[wikilink]]` strings as clickable
+        # Link-typed properties even without per-user property-type config.
+        meta["parent"] = f"[[{parent_id}]]"
     if suggestion.description:
         meta["description"] = suggestion.description
     meta["notion_path"] = notion_path

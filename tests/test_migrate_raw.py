@@ -414,7 +414,9 @@ def test_migrate_notion_raw_adds_parent_tag_for_children(tmp_path: Path) -> None
 
     blitz = load_page(vault / "blitz.md")
     assert "parent/misc" in blitz.metadata["tags"]
-    assert blitz.metadata.get("parent") == "misc"
+    # Frontmatter `parent` is written in Obsidian's wikilink syntax so the
+    # property panel renders it as a clickable Link.
+    assert blitz.metadata.get("parent") == "[[misc]]"
 
 
 def test_rewrite_pages_from_plan_clears_outputs_and_assets(tmp_path: Path) -> None:
