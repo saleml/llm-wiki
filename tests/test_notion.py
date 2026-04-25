@@ -246,15 +246,43 @@ def test_inline_assets_leaves_external_urls_alone(tmp_path: Path) -> None:
     source = tmp_path / "source"
     assets = tmp_path / "vault" / "assets"
     source.mkdir()
-    body = "See ![hosted](https://example.com/img.png) and [real](local.md)."
-    (source / "local.md").write_text("x")
+    body = "See ![hosted](https://example.com/img.png) and [other](image.png)."
+    (source / "image.png").write_bytes(b"\x89PNG fake")
     new_content, copied = inline_assets_into_vault(
         body, source, assets, file_stem="x"
     )
     assert "https://example.com/img.png" in new_content
-    # local.md was rewritten
-    assert "assets/x__local.md" in new_content
+    # The local image was inlined as an asset; .md/.csv would NOT be (see
+    # `test_inline_assets_does_not_copy_md_or_csv`).
+    assert "assets/x__image.png" in new_content
     assert len(copied) == 1
+
+
+def test_inline_assets_does_not_copy_md_or_csv(tmp_path: Path) -> None:
+    """An unresolved markdown/csv link must NOT be copied to assets/.
+
+    The parent page should keep the link as-is so the validator
+    surfaces it as `unresolved_link` rather than producing a junk
+    canonical page in `assets/`.
+    """
+
+    source = tmp_path / "source"
+    assets = tmp_path / "vault" / "assets"
+    source.mkdir()
+    (source / "subpage.md").write_text("# Sub\n", encoding="utf-8")
+    (source / "data.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    body = "Refs [sub](subpage.md) and [data](data.csv)."
+    new_content, copied = inline_assets_into_vault(
+        body,
+        source_dir=source,
+        assets_dir=assets,
+        file_stem="caller",
+        # id_map empty: neither target resolves to a canonical page.
+    )
+    assert "(subpage.md)" in new_content
+    assert "(data.csv)" in new_content
+    assert copied == []
+    assert not assets.exists()
 
 
 def test_inline_assets_skips_missing_targets(tmp_path: Path) -> None:

@@ -81,6 +81,13 @@ def inline_assets_into_vault(
 
         if not candidate.is_file():
             return match.group(0)
+        # `.md` and `.csv` are wiki-content, not assets. If they're not in
+        # the id_map (orphan / skipped / errored) we leave the link as a
+        # visible broken markdown link rather than silently copying the
+        # source file into `assets/` and producing a non-canonical
+        # missing-metadata page.
+        if candidate.suffix.lower() in (".md", ".csv"):
+            return match.group(0)
         new_name = f"{file_stem}__{_safe_asset_name(candidate.name)}"
         dst = assets_dir / new_name
         if not dst.exists():

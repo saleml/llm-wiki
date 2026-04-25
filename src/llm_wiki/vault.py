@@ -33,7 +33,11 @@ Use this file as append-only provenance for ingest, review, restructuring, and t
 """
 
 RESERVED_FILES = {"index.md", "log.md"}
-RESERVED_DIRS = {"_sources", "_notes"}
+# Tool-managed: `_sources/` holds raw ingest copies, `_notes/` holds
+# agent-authored running notes, `assets/` holds inline media (images,
+# PDFs, office docs, etc.) referenced by canonical pages. None of them
+# are scanned by the validator as canonical pages.
+RESERVED_DIRS = {"_sources", "_notes", "assets"}
 
 
 def resolve_vault_path(vault_option: Path | None) -> Path:

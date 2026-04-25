@@ -511,6 +511,17 @@ def migrate_notion_raw(
                 if "type/hub" not in metadata["tags"]:
                     metadata["tags"] = list(metadata["tags"]) + ["type/hub"]
                 target_path = unique_path(vault / f"{target_id}.md")
+                actual_id = target_path.stem
+                if actual_id != target_id:
+                    # Filename collided; keep the in-frontmatter id consistent
+                    # with the file on disk and alias the original so any
+                    # already-written wikilink still resolves.
+                    metadata["id"] = actual_id
+                    aliases = list(metadata.get("aliases") or [])
+                    if target_id not in aliases:
+                        aliases.append(target_id)
+                    metadata["aliases"] = aliases
+                    id_map[(source_root / source_key).resolve()] = actual_id
                 target_path.write_text(
                     render_markdown(metadata, body_text), encoding="utf-8"
                 )
@@ -558,6 +569,14 @@ def migrate_notion_raw(
             )
             body_text = _compose_page_body(suggestion, rewritten)
             target_path = unique_path(vault / f"{target_id}.md")
+            actual_id = target_path.stem
+            if actual_id != target_id:
+                metadata["id"] = actual_id
+                aliases = list(metadata.get("aliases") or [])
+                if target_id not in aliases:
+                    aliases.append(target_id)
+                metadata["aliases"] = aliases
+                id_map[(source_root / source_key).resolve()] = actual_id
             target_path.write_text(render_markdown(metadata, body_text), encoding="utf-8")
 
             records[source_key] = {
