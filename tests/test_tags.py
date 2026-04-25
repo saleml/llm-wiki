@@ -140,6 +140,52 @@ def test_tags_suggest_merges_renders_groups(tmp_path: Path) -> None:
     assert "reinforcement" in response.text
 
 
+def test_tags_suggest_merges_surfaces_raw_response_when_empty(tmp_path: Path) -> None:
+    """If Claude returns 0 merges, the UI must show the raw response so the
+    user can debug instead of seeing a misleading 'no candidates' message."""
+
+    vault = _seed(tmp_path)
+    # Stub returns valid JSON but with an empty merges list.
+    factory = _make_stub_factory({"merges": []})
+    app = create_app(vault, client_factory=factory)
+    client = TestClient(app)
+    response = client.post(
+        "/tags/suggest-merges",
+        data={"prefix": "topic", "target_count": "1"},
+    )
+    assert response.status_code == 200
+    # The fallback panel surfaces the raw response so the user can see it.
+    assert "Raw response from" in response.text
+
+
+def test_tags_suggest_merges_recovers_json_in_prose(tmp_path: Path) -> None:
+    """When Claude wraps JSON in prose, the parser falls back to brace-search."""
+
+    import json
+    from types import SimpleNamespace
+
+    raw_text = (
+        "Here are the merges I propose:\n\n"
+        + json.dumps({"merges": [{"target": "rl", "sources": ["reinforcement"], "reason": "x"}]})
+        + "\n\nLet me know if you want adjustments."
+    )
+
+    class _Resp:
+        content = [SimpleNamespace(text=raw_text)]
+
+    class _Client:
+        messages = SimpleNamespace(create=lambda **kw: _Resp())
+
+    app = create_app(_seed(tmp_path), client_factory=lambda: _Client())
+    client = TestClient(app)
+    response = client.post(
+        "/tags/suggest-merges",
+        data={"prefix": "topic", "target_count": "1"},
+    )
+    assert response.status_code == 200
+    assert "Apply this merge" in response.text
+
+
 def test_tags_apply_merge_consolidates(tmp_path: Path) -> None:
     vault = _seed(tmp_path)
     app = create_app(vault)

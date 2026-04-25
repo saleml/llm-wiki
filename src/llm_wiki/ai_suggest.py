@@ -54,28 +54,46 @@ def build_tag_merge_prompt(
     target_count: int,
 ) -> str:
     rows = "\n".join(f"- {prefix}/{name} ({count})" for name, count in tags_with_counts)
-    return f"""You are helping organize the tag taxonomy of a personal knowledge-base wiki.
+    current = len(tags_with_counts)
+    must_drop = max(0, current - target_count)
+    return f"""You are organizing the tag taxonomy of a personal knowledge-base wiki.
 
-Below are all of the `{prefix}/` tags in the vault, each followed by its usage count
-(number of pages tagged with it):
+The vault currently has {current} distinct `{prefix}/` tags. The user wants
+AT MOST {target_count} of them. That means **at least {must_drop} of these
+tags must be merged into another**.
+
+Tags (each line: `{prefix}/<name> (<count>)`):
 
 {rows}
 
-The user wants to reduce the number of distinct `{prefix}/` tags down to AT MOST
-{target_count}. Propose groups of synonyms / closely-related concepts to merge
-into a single canonical tag.
+YOUR JOB
+--------
+Propose merge groups that consolidate {must_drop}+ tags. Be aggressive.
+The user explicitly asked for fewer tags — conservatism here is wrong.
 
-Rules:
-- Only merge tags whose meaning is clearly the same or strictly subsumed (e.g.
-  `rl`, `deep-rl`, `rl-algorithms` all → `reinforcement-learning`). Don't merge
-  distinct concepts.
-- Pick the target as the most descriptive tag in the group, preferring spelled-out
-  forms over abbreviations and the most-used tag when in doubt.
-- It's fine to leave a tag alone if it has no synonyms.
-- Do NOT include `{prefix}/` in any of the names you write — emit just the value
-  part (e.g. `reinforcement-learning`, not `topic/reinforcement-learning`).
+What counts as a valid merge:
+- Exact synonyms / abbreviations: `rl`, `deep-rl`, `rl-algorithms` →
+  `reinforcement-learning`.
+- Strict subsumption: `bayesian-stats`, `bayesian-inference` → `bayesian`.
+- Overlapping concepts the user clearly thinks of as one bucket:
+  `paper-summary`, `reading-note`, `paper-notes` → `reading-notes`.
+- Sibling specializations under a clear umbrella:
+  `gan-training`, `gan-loss`, `gan-architecture` → `gans` (when the
+  user has too many GAN-specific tags).
 
-Respond with ONLY a JSON object, no prose, no code fences:
+How to pick the target tag in a group:
+- Prefer the spelled-out / human form over the abbreviation.
+- Prefer the tag with the highest count when it conveys the same idea.
+- Stay kebab-case.
+
+Output rules:
+- Emit ONLY the value portion of each tag (e.g. `reinforcement-learning`),
+  NEVER `{prefix}/reinforcement-learning`.
+- Each source appears in at most one group. Targets and sources don't overlap.
+- If you genuinely cannot reach the target, propose as many merges as you
+  can — don't return an empty list.
+
+Respond with a SINGLE JSON object, no markdown, no prose, no code fences:
 {{
   "merges": [
     {{
@@ -88,6 +106,16 @@ Respond with ONLY a JSON object, no prose, no code fences:
 }}"""
 
 
+@dataclass
+class MergeSuggestion:
+    """The full result of a tag-merge call (groups + raw response for debugging)."""
+
+    groups: list[TagMergeGroup]
+    raw_response: str
+    parse_error: str | None = None
+    model: str = ""
+
+
 def suggest_tag_merges(
     client: LLMClient,
     *,
@@ -95,12 +123,29 @@ def suggest_tag_merges(
     tags_with_counts: list[tuple[str, int]],
     target_count: int,
     model: str = DEFAULT_MODEL,
-    max_tokens: int = 1500,
-) -> list[TagMergeGroup]:
+    max_tokens: int | None = None,
+) -> MergeSuggestion:
     """Call Claude for a tag-consolidation proposal."""
 
-    if not tags_with_counts or target_count >= len(tags_with_counts):
-        return []
+    if not tags_with_counts:
+        return MergeSuggestion(
+            groups=[], raw_response="", parse_error="no tags under this prefix"
+        )
+    if target_count >= len(tags_with_counts):
+        return MergeSuggestion(
+            groups=[],
+            raw_response="",
+            parse_error=(
+                f"target_count ({target_count}) is already ≥ current count "
+                f"({len(tags_with_counts)}); nothing to merge"
+            ),
+        )
+
+    # Scale max_tokens with input size: a large prefix (hundreds of tags)
+    # may need a multi-thousand-token JSON output to express all merges.
+    if max_tokens is None:
+        max_tokens = max(2000, min(16000, len(tags_with_counts) * 30))
+
     prompt = build_tag_merge_prompt(
         prefix=prefix,
         tags_with_counts=tags_with_counts,
@@ -112,17 +157,37 @@ def suggest_tag_merges(
         messages=[{"role": "user", "content": prompt}],
     )
     raw = response.content[0].text if hasattr(response, "content") else ""
+
     try:
         data = _extract_json_payload(raw)
-    except json.JSONDecodeError:
-        return []
+    except json.JSONDecodeError as exc:
+        # Try to recover a JSON object embedded in surrounding prose.
+        start = raw.find("{")
+        end = raw.rfind("}")
+        if start != -1 and end > start:
+            try:
+                data = json.loads(raw[start : end + 1])
+            except json.JSONDecodeError:
+                return MergeSuggestion(
+                    groups=[],
+                    raw_response=raw,
+                    parse_error=f"JSON parse failed: {exc}",
+                    model=model,
+                )
+        else:
+            return MergeSuggestion(
+                groups=[],
+                raw_response=raw,
+                parse_error=f"JSON parse failed: {exc}",
+                model=model,
+            )
+
     groups: list[TagMergeGroup] = []
     for entry in data.get("merges") or []:
         target = str(entry.get("target") or "").strip()
         sources = [str(s).strip() for s in entry.get("sources") or [] if s]
         if not target or not sources:
             continue
-        # The LLM occasionally echoes the prefix in spite of instructions.
         target = re.sub(rf"^{re.escape(prefix)}/", "", target)
         sources = [re.sub(rf"^{re.escape(prefix)}/", "", s) for s in sources]
         sources = [s for s in sources if s and s != target]
@@ -135,7 +200,7 @@ def suggest_tag_merges(
                 reason=str(entry.get("reason") or "").strip(),
             )
         )
-    return groups
+    return MergeSuggestion(groups=groups, raw_response=raw, model=model)
 
 
 def build_organize_prompt(

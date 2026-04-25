@@ -32,8 +32,25 @@
   </div>
 </div>
 {% else %}
-<div class="mt-4 bg-gray-900 border border-gray-800 rounded p-4 text-sm text-gray-400">
-  No merge candidates returned. Try lowering the target count, or the
-  current set already looks distinct to the LLM.
+<div class="mt-4 bg-gray-900 border border-yellow-700/40 rounded p-4 text-sm">
+  <p class="text-yellow-300 mb-2">
+    Claude returned no merge groups for <code>{{ prefix }}/</code>
+    (target ≤ {{ target }}, current {{ current_count }}).
+  </p>
+  {% if parse_error %}
+  <p class="text-xs text-gray-400 mb-2">Reason: <code>{{ parse_error }}</code></p>
+  {% endif %}
+  {% if raw_response %}
+  <details class="bg-gray-950 border border-gray-800 rounded mt-2">
+    <summary class="cursor-pointer px-3 py-2 text-xs text-gray-400">
+      Raw response from {{ model or 'Claude' }} ({{ raw_response | length }} chars) — click to expand
+    </summary>
+    <pre class="px-3 py-2 text-[11px] font-mono text-gray-300 overflow-auto max-h-96 whitespace-pre-wrap">{{ raw_response }}</pre>
+  </details>
+  {% endif %}
+  <p class="text-xs text-gray-500 mt-3">
+    Tips: lower the target further to push Claude harder, or try the request
+    again — large tag sets can hit rate-limit or token limits intermittently.
+  </p>
 </div>
 {% endif %}

@@ -80,7 +80,7 @@ def tags_suggest_merges(
         target = 50
     dist = tag_distribution(vault)
     entries = dict(dist["by_prefix"]).get(prefix, [])
-    groups = suggest_tag_merges(
+    suggestion = suggest_tag_merges(
         client,
         prefix=prefix,
         tags_with_counts=entries,
@@ -93,7 +93,10 @@ def tags_suggest_merges(
             "prefix": prefix,
             "target": target,
             "current_count": len(entries),
-            "groups": groups,
+            "groups": suggestion.groups,
+            "raw_response": suggestion.raw_response,
+            "parse_error": suggestion.parse_error,
+            "model": suggestion.model,
         },
     )
 
