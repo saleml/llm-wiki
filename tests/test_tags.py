@@ -129,9 +129,10 @@ def test_tags_suggest_merges_renders_groups(tmp_path: Path) -> None:
     })
     app = create_app(vault, client_factory=factory)
     client = TestClient(app)
+    # The seeded vault has 3 topic/ tags; target=1 forces LLM consultation.
     response = client.post(
         "/tags/suggest-merges",
-        data={"prefix": "topic", "target_count": "5"},
+        data={"prefix": "topic", "target_count": "1"},
     )
     assert response.status_code == 200
     assert "Apply this merge" in response.text
