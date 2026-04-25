@@ -306,6 +306,375 @@ def serialize_organize_actions(actions: list[OrganizeAction]) -> list[dict[str, 
     return [asdict(a) for a in actions]
 
 
+# ─── Health-finding fixer ──────────────────────────────────────────────
+
+
+@dataclass
+class HealthFix:
+    """One proposed remediation for a vault finding."""
+
+    finding_type: str
+    severity: str
+    path: str
+    summary: str  # human-readable
+    action: dict[str, Any]  # apply payload (see apply_health_fix)
+    reason: str = ""
+
+
+def _build_metadata_fix_prompt(rows: list[dict[str, Any]]) -> str:
+    blob = json.dumps(rows, indent=2, ensure_ascii=False)
+    return f"""For each wiki page below, propose values for any missing
+frontmatter fields (`id`, `title`, `tags`) so the page validates.
+
+Rules:
+- `id` must be a kebab-case slug, ≤ 60 chars, derived from filename or title.
+- `title` is human-readable; prefer the body's first H1 if any, else the
+  filename title-cased.
+- `tags`: at least one typed tag like `topic/<value>`, `kind/<value>`,
+  `status/<value>`. Use existing vault vocabulary when given.
+- If a field is already non-empty in `current`, copy it through.
+
+Pages (each `{{path, current, body_preview, missing}}`):
+
+{blob}
+
+Respond with ONLY a JSON object, no fences:
+{{
+  "fixes": [
+    {{"path": "<as in input>",
+      "id": "<value>",
+      "title": "<value>",
+      "tags": ["<value>", ...]}},
+    ...
+  ]
+}}
+Exactly one entry per input path."""
+
+
+def _build_summary_fix_prompt(rows: list[dict[str, Any]]) -> str:
+    blob = json.dumps(rows, indent=2, ensure_ascii=False)
+    return f"""For each wiki page below, write a 1-3 sentence ## Summary
+section that captures the page's main idea. Be concise. If the body is
+truly empty, write a one-sentence placeholder summary derived from the
+title.
+
+Pages (each `{{path, title, tags, body_preview}}`):
+
+{blob}
+
+Respond with ONLY a JSON object, no fences:
+{{
+  "summaries": [
+    {{"path": "<as in input>", "summary": "<text>"}},
+    ...
+  ]
+}}
+Exactly one entry per input path."""
+
+
+def _build_typed_tag_prompt(rows: list[dict[str, Any]]) -> str:
+    blob = json.dumps(rows, indent=2, ensure_ascii=False)
+    return f"""For each untyped tag below, propose a typed replacement using
+the most appropriate prefix from `topic/`, `kind/`, or `status/`.
+
+Rules:
+- Output kebab-case under each prefix (e.g. `topic/reinforcement-learning`).
+- Don't invent unrelated prefixes.
+
+Tags:
+
+{blob}
+
+Respond with ONLY a JSON object, no fences:
+{{
+  "rewrites": [
+    {{"old": "<exact original>", "new": "<typed/replacement>"}},
+    ...
+  ]
+}}"""
+
+
+def suggest_health_fixes(
+    client: LLMClient,
+    vault: "Path",
+    *,
+    model: str = DEFAULT_MODEL,
+    max_per_batch: int = 30,
+) -> list[HealthFix]:
+    """Generate one HealthFix per finding from the validator.
+
+    Deterministic fixes (Related-section scaffold, invalid_coverage →
+    `unknown`, unresolved_link → create stub) are produced without LLM
+    calls. Semantic fixes (missing id/title/tags, missing Summary,
+    untyped tags) are batched into one LLM call per type.
+    """
+
+    from pathlib import Path
+    from .frontmatter import load_page
+    from .validation import validate_vault
+    from .links import known_ref_set
+
+    vault_path = Path(vault)
+    report = validate_vault(vault_path)
+    findings = report.get("findings", [])
+    fixes: list[HealthFix] = []
+
+    by_path_type: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for f in findings:
+        by_path_type.setdefault((f["path"], f["type"]), []).append(f)
+
+    # Collect inputs for each LLM batch
+    metadata_rows: list[dict[str, Any]] = []
+    metadata_by_path: dict[str, dict[str, Any]] = {}
+    summary_rows: list[dict[str, Any]] = []
+    untyped_tags: set[str] = set()
+
+    for (rel, kind), entries in by_path_type.items():
+        path = vault_path / rel
+        if not path.exists():
+            continue
+        try:
+            page = load_page(path)
+        except Exception:  # noqa: BLE001
+            continue
+
+        if kind == "missing_metadata":
+            missing = [str(e.get("field") or "") for e in entries]
+            current = {
+                "id": str(page.metadata.get("id") or ""),
+                "title": str(page.metadata.get("title") or ""),
+                "tags": [str(t) for t in (page.metadata.get("tags") or [])],
+            }
+            row = {
+                "path": rel,
+                "current": current,
+                "body_preview": " ".join(page.body.split())[:600],
+                "missing": missing,
+            }
+            metadata_rows.append(row)
+            metadata_by_path[rel] = row
+
+        elif kind == "missing_section":
+            section = str(entries[0].get("section") or "")
+            if section == "Summary":
+                summary_rows.append(
+                    {
+                        "path": rel,
+                        "title": str(page.metadata.get("title") or ""),
+                        "tags": [str(t) for t in (page.metadata.get("tags") or [])],
+                        "body_preview": " ".join(page.body.split())[:800],
+                    }
+                )
+            elif section == "Related":
+                fixes.append(
+                    HealthFix(
+                        finding_type=kind,
+                        severity=entries[0]["severity"],
+                        path=rel,
+                        summary="Append empty `## Related` section",
+                        action={"kind": "ensure_section", "section": "Related"},
+                        reason="Validator requires a Related section.",
+                    )
+                )
+            elif section == "Sources":
+                fixes.append(
+                    HealthFix(
+                        finding_type=kind,
+                        severity=entries[0]["severity"],
+                        path=rel,
+                        summary="Append empty `## Sources` section",
+                        action={"kind": "ensure_section", "section": "Sources"},
+                    )
+                )
+
+        elif kind == "invalid_coverage":
+            fixes.append(
+                HealthFix(
+                    finding_type=kind,
+                    severity=entries[0]["severity"],
+                    path=rel,
+                    summary="Set `coverage` to `unknown`",
+                    action={"kind": "set_field", "field": "coverage", "value": "unknown"},
+                    reason="Coverage value isn't one of low/med/high/unknown.",
+                )
+            )
+
+        elif kind == "untyped_tags":
+            for t in entries[0].get("tags") or []:
+                untyped_tags.add(str(t))
+
+        elif kind == "unresolved_link":
+            target = str(entries[0].get("target") or "").strip()
+            if target:
+                fixes.append(
+                    HealthFix(
+                        finding_type=kind,
+                        severity=entries[0]["severity"],
+                        path=rel,
+                        summary=f"Create stub for [[{target}]]",
+                        action={
+                            "kind": "create_stub",
+                            "target": target,
+                            "stub_dir": "stubs",
+                        },
+                        reason="Resolves the wikilink via alias.",
+                    )
+                )
+
+    # ── Batched LLM calls ────────────────────────────────────────────────
+
+    def _batches(items: list, n: int):
+        for i in range(0, len(items), n):
+            yield items[i : i + n]
+
+    for batch in _batches(metadata_rows, max_per_batch):
+        prompt = _build_metadata_fix_prompt(batch)
+        try:
+            response = client.messages.create(
+                model=model,
+                max_tokens=4000,
+                messages=[{"role": "user", "content": prompt}],
+            )
+            raw = response.content[0].text
+            data = _extract_json_payload(raw)
+        except Exception:  # noqa: BLE001
+            continue
+        for entry in data.get("fixes") or []:
+            rel = str(entry.get("path") or "")
+            if rel not in metadata_by_path:
+                continue
+            fields = {
+                "id": str(entry.get("id") or "").strip(),
+                "title": str(entry.get("title") or "").strip(),
+                "tags": [str(t).strip() for t in (entry.get("tags") or []) if t],
+            }
+            fixes.append(
+                HealthFix(
+                    finding_type="missing_metadata",
+                    severity="error",
+                    path=rel,
+                    summary=f"Set id/title/tags ({fields['id']}, {fields['title']!r})",
+                    action={"kind": "set_metadata", "fields": fields},
+                    reason="LLM-suggested values from page content.",
+                )
+            )
+
+    for batch in _batches(summary_rows, max_per_batch):
+        prompt = _build_summary_fix_prompt(batch)
+        try:
+            response = client.messages.create(
+                model=model,
+                max_tokens=4000,
+                messages=[{"role": "user", "content": prompt}],
+            )
+            data = _extract_json_payload(response.content[0].text)
+        except Exception:  # noqa: BLE001
+            continue
+        for entry in data.get("summaries") or []:
+            rel = str(entry.get("path") or "")
+            text = str(entry.get("summary") or "").strip()
+            if not rel or not text:
+                continue
+            fixes.append(
+                HealthFix(
+                    finding_type="missing_section:Summary",
+                    severity="error",
+                    path=rel,
+                    summary=f"Write Summary: {text[:80]}…",
+                    action={
+                        "kind": "ensure_section",
+                        "section": "Summary",
+                        "content": text,
+                    },
+                )
+            )
+
+    if untyped_tags:
+        prompt = _build_typed_tag_prompt([{"tag": t} for t in sorted(untyped_tags)])
+        try:
+            response = client.messages.create(
+                model=model,
+                max_tokens=2000,
+                messages=[{"role": "user", "content": prompt}],
+            )
+            data = _extract_json_payload(response.content[0].text)
+        except Exception:  # noqa: BLE001
+            data = {}
+        for entry in data.get("rewrites") or []:
+            old = str(entry.get("old") or "").strip()
+            new = str(entry.get("new") or "").strip()
+            if not old or not new or "/" not in new:
+                continue
+            fixes.append(
+                HealthFix(
+                    finding_type="untyped_tags",
+                    severity="warning",
+                    path="(global)",
+                    summary=f"Rename tag `{old}` → `{new}`",
+                    action={"kind": "rename_tag", "old": old, "new": new},
+                )
+            )
+
+    return fixes
+
+
+def apply_health_fix(vault: "Path", fix: HealthFix) -> dict[str, Any]:
+    """Dispatch one HealthFix to the appropriate primitive."""
+
+    from pathlib import Path
+
+    from .frontmatter import load_page
+    from .links import create_stub_page
+    from .markdown import ensure_section
+    from .tags import rename_tag
+
+    vault_path = Path(vault)
+    action = fix.action
+    kind = action.get("kind")
+
+    if kind == "ensure_section":
+        page = load_page(vault_path / fix.path)
+        section = str(action.get("section") or "")
+        content = str(action.get("content") or "")
+        page.body, _ = ensure_section(page.body, section, content)
+        page.write()
+        return {"ok": True, "path": fix.path}
+
+    if kind == "set_field":
+        page = load_page(vault_path / fix.path)
+        page.metadata[str(action["field"])] = action["value"]
+        page.write()
+        return {"ok": True, "path": fix.path}
+
+    if kind == "set_metadata":
+        page = load_page(vault_path / fix.path)
+        for k, v in (action.get("fields") or {}).items():
+            if v in (None, "", []):
+                continue
+            page.metadata[k] = v
+        page.write()
+        return {"ok": True, "path": fix.path}
+
+    if kind == "rename_tag":
+        return {"ok": True, **rename_tag(vault_path, action["old"], action["new"])}
+
+    if kind == "create_stub":
+        return {
+            "ok": True,
+            **create_stub_page(
+                vault_path,
+                action["target"],
+                stub_dir=str(action.get("stub_dir") or "stubs"),
+            ),
+        }
+
+    return {"ok": False, "reason": f"unknown action kind: {kind}"}
+
+
+def serialize_fixes(fixes: list[HealthFix]) -> list[dict[str, Any]]:
+    return [asdict(f) for f in fixes]
+
+
 # ─── Coverage auto-rater ────────────────────────────────────────────────
 
 VALID_COVERAGE = ("low", "med", "high")

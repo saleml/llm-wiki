@@ -157,6 +157,87 @@ def test_rate_coverage_persists_per_page(tmp_path: Path) -> None:
     assert load_page(tmp_path / "p.md").metadata["coverage"] == "high"
 
 
+def test_suggest_fixes_proposes_remediations_per_finding(tmp_path: Path) -> None:
+    """Suggest-fixes should produce HealthFix entries for each error
+    type a fresh vault has — including LLM-driven and deterministic ones."""
+
+    import json
+
+    CliRunner().invoke(main, ["--vault", str(tmp_path), "vault", "init"])
+    # missing-metadata, missing-Summary error, untyped-tag warning,
+    # unresolved-link error, invalid-coverage warning, missing-Related warn
+    (tmp_path / "p.md").write_text(
+        "---\n"
+        "tags:\n"
+        "  - 'orphan-untyped'\n"
+        "coverage: 'invalid-bucket'\n"
+        "---\n\n"
+        "# P\n\nbody mentioning [[ghost-target]]\n",
+        encoding="utf-8",
+    )
+
+    def _builder(kwargs):
+        prompt = kwargs["messages"][0]["content"]
+        if "missing frontmatter" in prompt or "frontmatter fields" in prompt:
+            return json.dumps(
+                {"fixes": [{"path": "p.md", "id": "p", "title": "P", "tags": ["topic/test"]}]}
+            )
+        if "## Summary" in prompt:
+            return json.dumps({"summaries": [{"path": "p.md", "summary": "An auto-generated summary."}]})
+        if "untyped tag" in prompt or "typed replacement" in prompt:
+            return json.dumps({"rewrites": [{"old": "orphan-untyped", "new": "topic/orphan-untyped"}]})
+        return json.dumps({})
+
+    factory = _stub_factory(None)
+    # Override stub to dispatch by prompt content
+    from types import SimpleNamespace
+    class _Resp:
+        def __init__(self, t): self.content = [SimpleNamespace(text=t)]
+    class _Client:
+        def __init__(self):
+            self.calls = []
+            self.messages = SimpleNamespace(create=self._create)
+        def _create(self, **kw):
+            self.calls.append(kw)
+            return _Resp(_builder(kw))
+    factory = lambda: _Client()
+
+    app = create_app(tmp_path, client_factory=factory)
+    client = TestClient(app)
+    r = client.post("/health/suggest-fixes", follow_redirects=False)
+    assert r.status_code == 303
+    job_id = r.headers["location"].rsplit("/", 1)[-1]
+
+    import time as _t
+    for _ in range(50):
+        view = client.get(f"/health/fixes-job/{job_id}")
+        if "Apply selected fixes" in view.text or "error" in view.text.lower():
+            break
+        _t.sleep(0.1)
+    assert "Apply selected fixes" in view.text
+    # Apply all proposed fixes
+    fixes_count = view.text.count('name="fix"')
+    assert fixes_count >= 3
+    indexes = list(range(fixes_count))
+    r2 = client.post(
+        f"/health/apply-fixes/{job_id}",
+        data={"fix": [str(i) for i in indexes]},
+        follow_redirects=False,
+    )
+    assert r2.status_code == 303
+
+    from llm_wiki.frontmatter import load_page
+
+    page = load_page(tmp_path / "p.md")
+    # Metadata was filled in
+    assert page.metadata.get("id") == "p"
+    assert page.metadata.get("title") == "P"
+    # Coverage was reset to a valid value
+    assert page.metadata.get("coverage") == "unknown"
+    # Summary section now present
+    assert "## Summary" in page.body and "auto-generated" in page.body
+
+
 def test_rate_coverage_skips_already_rated(tmp_path: Path) -> None:
     """Pages with a coverage value already set are not re-rated."""
 

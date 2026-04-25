@@ -26,13 +26,21 @@
     <button class="px-3 py-1 bg-yellow-700 hover:bg-yellow-600 rounded text-xs ml-3 whitespace-nowrap">Mark stale → low</button>
   </form>
   <form method="post" action="/health/rate-coverage"
-        class="bg-gray-900 border border-emerald-700/40 rounded p-3 flex justify-between items-center col-span-3">
+        class="bg-gray-900 border border-emerald-700/40 rounded p-3 flex justify-between items-center">
     <div class="text-xs text-gray-400">
-      <strong class="text-emerald-300">Ask Claude to rate every page</strong> as <code>low</code>/<code>med</code>/<code>high</code> based on body
-      completeness. Hubs auto-rate <code>high</code>; <code>status/stub</code> auto-rate <code>low</code>;
-      already-rated pages are skipped (re-runs are cheap).
+      <strong class="text-emerald-300">Rate coverage on every page</strong> via Claude (low/med/high).
+      Hubs auto-rate high; stubs auto-rate low; already-rated skipped.
     </div>
     <button class="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 rounded text-xs ml-3 whitespace-nowrap">Rate coverage</button>
+  </form>
+  <form method="post" action="/health/suggest-fixes"
+        class="bg-gray-900 border border-emerald-700/40 rounded p-3 flex justify-between items-center col-span-2">
+    <div class="text-xs text-gray-400">
+      <strong class="text-emerald-300">Suggest fixes for everything</strong> — every error / warning gets a
+      proposed remediation (LLM where it needs semantics, deterministic where it doesn't).
+      You review the list with all fixes preselected, uncheck anything you disagree with, hit Apply.
+    </div>
+    <button class="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 rounded text-xs ml-3 whitespace-nowrap">Suggest fixes</button>
   </form>
 </section>
 
