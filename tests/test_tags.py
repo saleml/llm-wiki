@@ -186,6 +186,31 @@ def test_tags_suggest_merges_recovers_json_in_prose(tmp_path: Path) -> None:
     assert "Apply this merge" in response.text
 
 
+def test_tags_apply_merges_bulk(tmp_path: Path) -> None:
+    """Submitting the multi-select form applies every checked group."""
+
+    vault = _seed(tmp_path)
+    # b.md has both topic/rl and topic/reinforcement; c.md has topic/bayes.
+    # We bulk-merge two groups in one submit.
+    app = create_app(vault)
+    client = TestClient(app)
+    response = client.post(
+        "/tags/apply-merges",
+        data={
+            "prefix": "topic",
+            "merge": [
+                "rl|reinforcement",
+                "bayes|bayesian",  # bayesian doesn't exist; harmless no-op
+            ],
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    page_b = load_page(vault / "b.md")
+    assert "topic/rl" in page_b.metadata["tags"]
+    assert "topic/reinforcement" not in page_b.metadata["tags"]
+
+
 def test_tags_apply_merge_consolidates(tmp_path: Path) -> None:
     vault = _seed(tmp_path)
     app = create_app(vault)

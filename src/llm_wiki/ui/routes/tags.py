@@ -116,3 +116,45 @@ def tags_apply_merge(
     result = merge_tags(vault, src_list, dest_full)
     request.app.state.last_tag_result = {"op": "ai-merge", **result}
     return RedirectResponse(url="/tags", status_code=303)
+
+
+@router.post("/tags/apply-merges")
+async def tags_apply_merges(request: Request):
+    """Bulk-apply selected merge groups in one form submit.
+
+    Each checked group arrives as a `merge` form field with value
+    `<target>|<source-csv>`. Unchecked groups are absent.
+    """
+
+    vault = request.app.state.vault
+    form = await request.form()
+    prefix = str(form.get("prefix", "")).strip()
+    if not prefix:
+        return RedirectResponse(url="/tags", status_code=303)
+
+    selected = [v for k, v in form.multi_items() if k == "merge"]
+    total_replaced = 0
+    total_pages = 0
+    applied: list[dict[str, str]] = []
+    for raw in selected:
+        if "|" not in raw:
+            continue
+        target, sources_csv = raw.split("|", 1)
+        target = target.strip()
+        srcs = [s.strip() for s in sources_csv.split(",") if s.strip()]
+        if not target or not srcs:
+            continue
+        full_srcs = [f"{prefix}/{s}" for s in srcs]
+        full_target = f"{prefix}/{target}"
+        res = merge_tags(vault, full_srcs, full_target)
+        total_replaced += res.get("replaced", 0)
+        total_pages += res.get("touched_pages", 0)
+        applied.append({"target": target, "sources": srcs})
+    request.app.state.last_tag_result = {
+        "op": "ai-merge-bulk",
+        "groups_applied": len(applied),
+        "tag_instances_replaced": total_replaced,
+        "pages_touched": total_pages,
+        "applied": applied,
+    }
+    return RedirectResponse(url="/tags", status_code=303)

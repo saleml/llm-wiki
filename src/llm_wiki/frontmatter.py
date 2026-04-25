@@ -32,10 +32,43 @@ class MarkdownPage:
         self.path.write_text(render_markdown(self.metadata, self.body), encoding="utf-8")
 
 
+_LOAD_CACHE: dict[Path, tuple[int, MarkdownPage]] = {}
+
+
 def load_page(path: Path) -> MarkdownPage:
+    """Read + parse `path`, with an mtime-keyed cache.
+
+    Most routes ask for the same canonical page from several analytic
+    functions in one request (validate_vault, tag_distribution,
+    find_duplicate_groups, etc.). Each call previously did a fresh
+    file-read + YAML parse. This cache keys on `st_mtime_ns` so any
+    on-disk change invalidates it automatically; ``page.write()`` bumps
+    the mtime and the next read transparently re-parses.
+    """
+
+    try:
+        mtime = path.stat().st_mtime_ns
+    except OSError:
+        cached = _LOAD_CACHE.pop(path, None)
+        if cached:
+            return cached[1]
+        mtime = 0
+    hit = _LOAD_CACHE.get(path)
+    if hit is not None and hit[0] == mtime:
+        return hit[1]
     text = path.read_text(encoding="utf-8")
     metadata, body, has_frontmatter = parse_markdown(text)
-    return MarkdownPage(path=path, metadata=metadata, body=body, has_frontmatter=has_frontmatter)
+    page = MarkdownPage(
+        path=path, metadata=metadata, body=body, has_frontmatter=has_frontmatter
+    )
+    _LOAD_CACHE[path] = (mtime, page)
+    return page
+
+
+def clear_load_page_cache() -> None:
+    """Drop every cached page (testing helper, also called on vault swap)."""
+
+    _LOAD_CACHE.clear()
 
 
 def parse_markdown(text: str) -> tuple[dict[str, Any], str, bool]:

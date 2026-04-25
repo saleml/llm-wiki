@@ -125,6 +125,28 @@ def test_organize_suggest_renders_actions(vault: Path) -> None:
     assert "Apply" in r.text
 
 
+def test_organize_apply_actions_bulk(vault: Path) -> None:
+    """Bulk-apply form: every checked action runs in one submit."""
+
+    client = TestClient(create_app(vault))
+    response = client.post(
+        "/organize/apply-actions",
+        data={
+            "action": [
+                "create-folder|rl|",
+                "move-tagged|rl|topic/rl",
+                "create-folder|bayes|",
+            ]
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    assert (vault / "rl").is_dir()
+    assert (vault / "bayes").is_dir()
+    assert (vault / "rl" / "a.md").exists()
+    assert (vault / "rl" / "b.md").exists()
+
+
 def test_organize_apply_action_creates_folder_and_moves(vault: Path) -> None:
     client = TestClient(create_app(vault))
     # Create folder

@@ -100,3 +100,34 @@ def organize_apply_action(
         result = {"ok": False, "reason": f"unknown kind: {kind}"}
     request.app.state.last_organize_result = {"op": f"ai-{kind}", **result}
     return RedirectResponse(url="/organize", status_code=303)
+
+
+@router.post("/organize/apply-actions")
+async def organize_apply_actions(request: Request):
+    """Bulk-apply selected suggested actions in one form submit."""
+
+    vault = request.app.state.vault
+    form = await request.form()
+    selected = [v for k, v in form.multi_items() if k == "action"]
+    counts = {"created_folders": 0, "tag_moves": 0, "moved_pages": 0, "skipped": 0}
+    for raw in selected:
+        # encoding: "<kind>|<folder>|<tag>"
+        parts = raw.split("|", 2)
+        if len(parts) != 3:
+            counts["skipped"] += 1
+            continue
+        kind, folder, tag = (s.strip() for s in parts)
+        if kind == "create-folder" and folder:
+            create_folder(vault, folder)
+            counts["created_folders"] += 1
+        elif kind == "move-tagged" and tag and folder:
+            res = move_by_tag(vault, tag, folder)
+            counts["tag_moves"] += 1
+            counts["moved_pages"] += res.get("moved", 0)
+        else:
+            counts["skipped"] += 1
+    request.app.state.last_organize_result = {
+        "op": "ai-bulk-apply",
+        **counts,
+    }
+    return RedirectResponse(url="/organize", status_code=303)
