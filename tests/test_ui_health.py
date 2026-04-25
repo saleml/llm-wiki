@@ -95,6 +95,93 @@ def test_health_fix_all_dangling_creates_stubs(vault: Path) -> None:
     assert (vault / "stubs" / "ghost-page.md").exists()
 
 
+def _stub_factory(payload: dict):
+    import json
+    from types import SimpleNamespace
+
+    class _Resp:
+        def __init__(self, t): self.content = [SimpleNamespace(text=t)]
+
+    class _Client:
+        def __init__(self):
+            self.calls = []
+            self.messages = SimpleNamespace(create=self._create)
+        def _create(self, **kw):
+            self.calls.append(kw)
+            return _Resp(json.dumps(payload))
+
+    return lambda: _Client()
+
+
+def test_rate_coverage_persists_per_page(tmp_path: Path) -> None:
+    """Auto-rates hubs/stubs locally; LLM-rates the rest."""
+
+    import json
+
+    CliRunner().invoke(main, ["--vault", str(tmp_path), "vault", "init"])
+    (tmp_path / "h.md").write_text(
+        '---\nid: h\ntitle: H\ntags:\n  - "type/hub"\n---\n\n# H\n\nhub body\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "s.md").write_text(
+        '---\nid: s\ntitle: S\ntags:\n  - "status/stub"\n---\n\n# S\n\nstub body\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "p.md").write_text(
+        '---\nid: p\ntitle: P\ntags:\n  - "topic/x"\n---\n\n# P\n\nplain body, lots of detail.\n',
+        encoding="utf-8",
+    )
+
+    factory = _stub_factory({"ratings": [{"id": "p", "coverage": "high"}]})
+    app = create_app(tmp_path, client_factory=factory)
+    client = TestClient(app)
+    r = client.post("/health/rate-coverage", follow_redirects=False)
+    assert r.status_code == 303
+    job_id = r.headers["location"].rsplit("/", 1)[-1]
+
+    # Wait for the bg job to finish (no real sleeping; the registry runs sync work in a thread).
+    import time as _t
+    deadline = _t.time() + 5.0
+    while _t.time() < deadline:
+        view = client.get(f"/health/coverage-job/{job_id}")
+        if "Done." in view.text:
+            break
+        _t.sleep(0.1)
+    else:
+        raise AssertionError("coverage job never finished")
+
+    from llm_wiki.frontmatter import load_page
+
+    assert load_page(tmp_path / "h.md").metadata["coverage"] == "high"
+    assert load_page(tmp_path / "s.md").metadata["coverage"] == "low"
+    assert load_page(tmp_path / "p.md").metadata["coverage"] == "high"
+
+
+def test_rate_coverage_skips_already_rated(tmp_path: Path) -> None:
+    """Pages with a coverage value already set are not re-rated."""
+
+    CliRunner().invoke(main, ["--vault", str(tmp_path), "vault", "init"])
+    (tmp_path / "p.md").write_text(
+        '---\nid: p\ntitle: P\ntags: ["topic/x"]\ncoverage: med\n---\n\n# P\n\nbody\n',
+        encoding="utf-8",
+    )
+    factory = _stub_factory({"ratings": []})
+    app = create_app(tmp_path, client_factory=factory)
+    client = TestClient(app)
+    r = client.post("/health/rate-coverage", follow_redirects=False)
+    job_id = r.headers["location"].rsplit("/", 1)[-1]
+
+    import time as _t
+    for _ in range(50):
+        view = client.get(f"/health/coverage-job/{job_id}")
+        if "Done." in view.text:
+            break
+        _t.sleep(0.1)
+
+    from llm_wiki.frontmatter import load_page
+    assert load_page(tmp_path / "p.md").metadata["coverage"] == "med"
+
+
 def test_health_mark_stale_sets_coverage_low(tmp_path: Path) -> None:
     import json
 

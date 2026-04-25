@@ -1,0 +1,27 @@
+<div id="cov-progress"
+     hx-get="/health/coverage-job/{{ job.id }}"
+     hx-trigger="every 2s"
+     hx-swap="outerHTML">
+  <div class="text-sm text-gray-400 mb-2">
+    Phase: <span class="text-gray-100 font-mono">{{ job.phase }}</span>
+  </div>
+  {% if job.total %}
+  <div class="w-full bg-gray-800 rounded h-3 overflow-hidden">
+    <div class="bg-emerald-500 h-3"
+         style="width: {{ (job.progress / (job.total or 1) * 100) | round(1) }}%"></div>
+  </div>
+  <div class="text-xs text-gray-500 mt-1">{{ job.progress }} / {{ job.total }} pages</div>
+  {% endif %}
+  {% if job.phase == 'done' %}
+  <div class="mt-4 text-sm text-emerald-400">
+    Done.
+    Auto-high (hubs): {{ job.result.auto_high | length if job.result else 0 }}
+    · auto-low (stubs): {{ job.result.auto_low | length if job.result else 0 }}
+    · LLM-rated: {{ job.result.llm_rated if job.result else 0 }}
+    · failed: {{ job.result.llm_failed if job.result else 0 }}.
+  </div>
+  <p class="text-xs mt-1"><a class="text-indigo-400 hover:underline" href="/health">← back to health</a></p>
+  {% elif job.phase == 'error' %}
+  <pre class="bg-gray-900 border border-red-700 rounded p-2 text-xs text-red-300 mt-3">{{ job.error }}</pre>
+  {% endif %}
+</div>

@@ -304,3 +304,202 @@ def serialize_merge_groups(groups: list[TagMergeGroup]) -> list[dict[str, Any]]:
 
 def serialize_organize_actions(actions: list[OrganizeAction]) -> list[dict[str, Any]]:
     return [asdict(a) for a in actions]
+
+
+# ─── Coverage auto-rater ────────────────────────────────────────────────
+
+VALID_COVERAGE = ("low", "med", "high")
+HUB_TAG = "type/hub"
+STUB_TAG = "status/stub"
+
+
+def build_coverage_prompt(batch: list[dict[str, Any]]) -> str:
+    """One prompt for a batch of pages."""
+
+    rows = json.dumps(batch, indent=2, ensure_ascii=False)
+    return f"""For each wiki page below, rate its `coverage` — how complete the
+content is — as one of `low`, `med`, or `high`.
+
+Definitions:
+- **low**: thin / skeletal. Body is mostly a stub, just a few sentences,
+  a single bullet list, or only links. Anything short enough that you'd
+  want the agent to come back and flesh it out.
+- **med**: solid summary plus some content, but limited depth. One main
+  section that gives the gist, but lacks elaboration / examples /
+  alternatives / sources.
+- **high**: comprehensive. Multiple sections, prose, examples or
+  references, demonstrates substantive engagement with the topic.
+
+Don't be generous. A 5-line page should usually be `low`. Length alone
+isn't enough — a long page that's mostly a single dump with no
+structure is still `med` at best.
+
+Pages (each as `{{id, title, tags, preview}}`):
+
+{rows}
+
+Respond with ONLY a single JSON object, no prose, no fences:
+{{
+  "ratings": [
+    {{"id": "<page-id>", "coverage": "low|med|high"}},
+    ...
+  ]
+}}
+The `ratings` array must contain exactly one entry per page in the
+input, in any order, identified by `id`."""
+
+
+def rate_coverage_for_pages(
+    client: LLMClient,
+    pages: list[dict[str, Any]],
+    *,
+    model: str = DEFAULT_MODEL,
+    max_tokens: int = 8000,
+) -> dict[str, str]:
+    """Send one batch to Claude, return `{id: coverage}`."""
+
+    if not pages:
+        return {}
+    prompt = build_coverage_prompt(pages)
+    response = client.messages.create(
+        model=model,
+        max_tokens=max_tokens,
+        messages=[{"role": "user", "content": prompt}],
+    )
+    raw = response.content[0].text if hasattr(response, "content") else ""
+    try:
+        data = _extract_json_payload(raw)
+    except json.JSONDecodeError:
+        start = raw.find("{")
+        end = raw.rfind("}")
+        if start == -1 or end <= start:
+            return {}
+        try:
+            data = json.loads(raw[start : end + 1])
+        except json.JSONDecodeError:
+            return {}
+    out: dict[str, str] = {}
+    for entry in data.get("ratings") or []:
+        pid = str(entry.get("id") or "").strip()
+        cov = str(entry.get("coverage") or "").strip().lower()
+        if pid and cov in VALID_COVERAGE:
+            out[pid] = cov
+    return out
+
+
+def rate_coverage_for_vault(
+    client: LLMClient,
+    vault: "Path",
+    *,
+    only_unknown: bool = True,
+    batch_size: int = 40,
+    model: str = DEFAULT_MODEL,
+    on_progress: "Callable[[dict[str, Any]], None] | None" = None,
+) -> dict[str, Any]:
+    """Walk every canonical page and persist a `coverage` value per page.
+
+    - Pages tagged ``type/hub`` are auto-rated `high` (complete by design).
+    - Pages tagged ``status/stub`` are auto-rated `low` (placeholder).
+    - The remainder are sent to the LLM in batches of `batch_size`.
+    - When ``only_unknown`` is True, pages that already have a non-empty
+      `coverage` field are skipped — re-running is cheap.
+
+    Returns a summary dict suitable for the UI flash banner.
+    """
+
+    from pathlib import Path
+    from typing import Callable
+
+    from .frontmatter import load_page
+    from .vault import canonical_markdown_files
+
+    pages = list(canonical_markdown_files(Path(vault)))
+    auto_high: list[Path] = []
+    auto_low: list[Path] = []
+    to_rate: list[tuple[Path, dict[str, Any]]] = []
+
+    for path in pages:
+        try:
+            page = load_page(path)
+        except Exception:  # noqa: BLE001
+            continue
+        existing = str(page.metadata.get("coverage") or "").strip().lower()
+        if only_unknown and existing in VALID_COVERAGE:
+            continue
+        tags = [str(t) for t in (page.metadata.get("tags") or [])]
+        if HUB_TAG in tags:
+            auto_high.append(path)
+            continue
+        if STUB_TAG in tags:
+            auto_low.append(path)
+            continue
+        body_preview = " ".join(page.body.split())[:800]
+        to_rate.append(
+            (
+                path,
+                {
+                    "id": str(page.metadata.get("id") or path.stem),
+                    "title": str(page.metadata.get("title") or path.stem),
+                    "tags": tags[:8],
+                    "preview": body_preview,
+                },
+            )
+        )
+
+    # Apply auto-rules first.
+    written = 0
+    for path in auto_high:
+        page = load_page(path)
+        page.metadata["coverage"] = "high"
+        page.write()
+        written += 1
+    for path in auto_low:
+        page = load_page(path)
+        page.metadata["coverage"] = "low"
+        page.write()
+        written += 1
+
+    # Batch-LLM the rest.
+    rated = 0
+    failed = 0
+    by_id = {ctx["id"]: path for path, ctx in to_rate}
+    for i in range(0, len(to_rate), batch_size):
+        batch = [ctx for _, ctx in to_rate[i : i + batch_size]]
+        if on_progress is not None:
+            on_progress(
+                {
+                    "phase": "rating",
+                    "completed": i,
+                    "total": len(to_rate),
+                }
+            )
+        try:
+            ratings = rate_coverage_for_pages(client, batch, model=model)
+        except Exception:  # noqa: BLE001
+            failed += len(batch)
+            continue
+        for pid, cov in ratings.items():
+            path = by_id.get(pid)
+            if path is None:
+                continue
+            try:
+                page = load_page(path)
+                page.metadata["coverage"] = cov
+                page.write()
+                rated += 1
+                written += 1
+            except Exception:  # noqa: BLE001
+                failed += 1
+
+    if on_progress is not None:
+        on_progress({"phase": "done", "completed": len(to_rate), "total": len(to_rate)})
+
+    return {
+        "auto_high": [str(p.relative_to(Path(vault))) for p in auto_high],
+        "auto_low": [str(p.relative_to(Path(vault))) for p in auto_low],
+        "llm_rated": rated,
+        "llm_failed": failed,
+        "skipped_already_set": len(pages) - len(auto_high) - len(auto_low) - len(to_rate),
+        "pages_written": written,
+        "total_pages": len(pages),
+    }

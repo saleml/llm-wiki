@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Rate coverage · llm-wiki{% endblock %}
+{% block content %}
+<h2 class="text-2xl font-semibold mb-1">Coverage rating</h2>
+<p class="text-sm text-gray-500 mb-6">
+  Asking Claude to rate every canonical page as <code>low / med / high</code>.
+  Hubs are auto-rated <code>high</code>; <code>status/stub</code> pages auto-rated
+  <code>low</code>; everything else is batched (~40 pages per LLM call).
+</p>
+
+{% include "health/_coverage_progress.html" %}
+{% endblock %}

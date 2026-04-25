@@ -25,6 +25,15 @@
     <div class="text-xs text-gray-400">Set <code>coverage: low</code> on every page whose tracked source changed on disk, so it surfaces in next-revisit queues.</div>
     <button class="px-3 py-1 bg-yellow-700 hover:bg-yellow-600 rounded text-xs ml-3 whitespace-nowrap">Mark stale → low</button>
   </form>
+  <form method="post" action="/health/rate-coverage"
+        class="bg-gray-900 border border-emerald-700/40 rounded p-3 flex justify-between items-center col-span-3">
+    <div class="text-xs text-gray-400">
+      <strong class="text-emerald-300">Ask Claude to rate every page</strong> as <code>low</code>/<code>med</code>/<code>high</code> based on body
+      completeness. Hubs auto-rate <code>high</code>; <code>status/stub</code> auto-rate <code>low</code>;
+      already-rated pages are skipped (re-runs are cheap).
+    </div>
+    <button class="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 rounded text-xs ml-3 whitespace-nowrap">Rate coverage</button>
+  </form>
 </section>
 
 <section class="grid grid-cols-5 gap-3 mb-8">
