@@ -47,11 +47,33 @@
 </section>
 
 <section class="mb-8">
-  <h3 class="text-lg font-semibold mb-2">Coverage</h3>
-  <div class="flex gap-3 text-sm">
+  <div class="flex items-baseline gap-2 mb-1">
+    <h3 class="text-lg font-semibold">Coverage</h3>
+    <span class="text-xs text-gray-500">· how complete each page is</span>
+  </div>
+  <p class="text-xs text-gray-400 mb-3 max-w-3xl">
+    Per-page rating (frontmatter field <code class="text-gray-300">coverage</code>):
+    <span class="text-emerald-300">high</span> = comprehensive, multi-section, with examples or sources;
+    <span class="text-yellow-300">med</span> = solid summary but limited depth;
+    <span class="text-red-300">low</span> = thin / skeletal — flag for revisit;
+    <span class="text-gray-300">unknown</span> = not yet rated.
+    Use it to prioritize which pages the agent should fill in next. The validator warns on
+    <code>low</code> pages whose <code>updated_at</code> is older than ~30 days.
+    {% set _all_unknown = (stats.coverage | length == 1 and stats.coverage.get('unknown')) %}
+    {% if _all_unknown %}
+    <span class="text-yellow-300 block mt-2">
+      Every page is <code>unknown</code> — open <a class="underline" href="/health">/health</a> and click
+      <strong>Rate coverage</strong> to populate this with one batched LLM pass (~$0.20 for ~700 pages).
+    </span>
+    {% endif %}
+  </p>
+  <div class="flex gap-2 text-sm flex-wrap">
+    {% set _color = {'high': 'emerald-300', 'med': 'yellow-300', 'low': 'red-300', 'unknown': 'gray-300'} %}
     {% for level, count in stats.coverage.items() %}
       <span class="px-3 py-1 rounded bg-gray-900 border border-gray-800">
-        <span class="text-gray-400">{{ level }}</span> · {{ count }}
+        <span class="text-{{ _color.get(level, 'gray-300') }}">{{ level }}</span>
+        <span class="text-gray-500">·</span>
+        <span class="text-gray-100">{{ count }}</span>
       </span>
     {% endfor %}
     {% if not stats.coverage %}
