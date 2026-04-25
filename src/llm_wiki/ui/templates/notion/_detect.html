@@ -1,0 +1,28 @@
+{% if not facts.exists %}
+  <p class="text-red-400">Path does not exist or is not a directory: <code>{{ source }}</code></p>
+{% else %}
+  <ul class="space-y-1">
+    <li>Found <span class="text-gray-200 font-mono">{{ facts.md_count }}</span> markdown files.</li>
+    <li>
+      {% if facts.has_id_suffixed_files %}
+        <span class="text-emerald-400">✓</span> Notion UUID-suffixed filenames detected.
+      {% else %}
+        <span class="text-yellow-400">?</span> No UUID-suffixed filenames — this might not be a fresh Notion export.
+      {% endif %}
+    </li>
+    <li>
+      {% if facts.has_csv_pairs %}
+        <span class="text-emerald-400">✓</span> Notion database <code>_all.csv</code> files detected.
+      {% else %}
+        <span class="text-gray-500">·</span> No <code>_all.csv</code> files (fine — only matters if the workspace had databases).
+      {% endif %}
+    </li>
+    <li>
+      {% if facts.has_index_html %}
+        <span class="text-emerald-400">✓</span> <code>index.html</code> found at root (Notion's landing page).
+      {% else %}
+        <span class="text-gray-500">·</span> No <code>index.html</code> at root.
+      {% endif %}
+    </li>
+  </ul>
+{% endif %}

@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% from "partials/page_link.html" import page_ref %}
+{% block title %}Reorganize · llm-wiki{% endblock %}
+{% block content %}
+<h2 class="text-2xl font-semibold mb-6">Reorganize</h2>
+
+{% if request.app.state.last_organize_result %}
+<div class="bg-emerald-900/40 border border-emerald-700 text-emerald-200 text-xs rounded px-3 py-2 mb-6">
+  Last op: {{ request.app.state.last_organize_result }}
+</div>
+{% endif %}
+
+<section class="mb-8 bg-gray-900 border border-emerald-700/40 rounded-lg p-5">
+  <h3 class="text-base font-semibold mb-2 text-emerald-300">Ask Claude for a reorganization plan</h3>
+  <p class="text-xs text-gray-400 mb-3">
+    Claude looks at the tag distribution + a sample of pages and proposes
+    folder creation + tag-based moves. Each action is reviewable individually.
+  </p>
+  <form hx-post="/organize/suggest"
+        hx-target="#org-suggestions"
+        hx-swap="innerHTML"
+        hx-indicator="#org-spinner"
+        class="flex items-end gap-3">
+    <label class="text-xs">
+      <span class="block text-gray-400 mb-1">target ≤ N folders</span>
+      <input name="target_folders" type="number" value="12" min="2" max="60"
+             class="bg-gray-950 border border-gray-700 rounded px-2 py-1 text-xs font-mono w-20">
+    </label>
+    <button class="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 rounded text-xs">
+      Suggest plan
+    </button>
+    <span id="org-spinner" class="htmx-indicator text-xs text-gray-500">asking Claude…</span>
+  </form>
+  <div id="org-suggestions"></div>
+  <style>.htmx-indicator{opacity:0;transition:opacity .2s}.htmx-request .htmx-indicator{opacity:1}</style>
+</section>
+
+<section class="grid grid-cols-2 gap-4 mb-8">
+  <div class="bg-gray-900 border border-gray-800 rounded-lg p-4">
+    <h3 class="text-sm font-semibold mb-2">Create a folder</h3>
+    <form method="post" action="/organize/create-folder" class="flex gap-2">
+      <input name="folder" placeholder="topic/rl"
+             class="flex-1 bg-gray-950 border border-gray-700 rounded px-2 py-1 text-xs font-mono" required>
+      <button class="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 rounded text-xs">Create</button>
+    </form>
+    <p class="text-[11px] text-gray-500 mt-2">
+      Creates an empty directory under the vault. Nested paths (<code>a/b/c</code>) allowed.
+    </p>
+  </div>
+
+  <div class="bg-gray-900 border border-gray-800 rounded-lg p-4">
+    <h3 class="text-sm font-semibold mb-2">Move all pages with a tag</h3>
+    <form method="post" action="/organize/move-by-tag" class="space-y-2">
+      <input name="tag" placeholder="topic/rl"
+             class="w-full bg-gray-950 border border-gray-700 rounded px-2 py-1 text-xs font-mono" required>
+      <input name="dst_folder" placeholder="rl/"
+             class="w-full bg-gray-950 border border-gray-700 rounded px-2 py-1 text-xs font-mono" required>
+      <button class="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 rounded text-xs">Move</button>
+    </form>
+  </div>
+</section>
+
+<section class="mb-8">
+  <h3 class="text-lg font-semibold mb-2">Folders ({{ summary.folders | length }})</h3>
+  <div class="flex flex-wrap gap-2">
+    {% for folder, count in summary.folders %}
+      <span class="px-2 py-1 bg-gray-900 border border-gray-800 rounded text-xs">
+        <span class="font-mono">{{ folder }}</span>
+        <span class="text-gray-500">· {{ count }}</span>
+      </span>
+    {% endfor %}
+  </div>
+</section>
+
+<section>
+  <h3 class="text-lg font-semibold mb-2">Canonical pages ({{ summary.pages | length }})</h3>
+  <form method="post" action="/organize/move" class="mb-3 flex gap-2 items-center">
+    <label class="text-xs text-gray-400">move selected →</label>
+    <input name="dst_folder" placeholder="target/folder"
+           class="bg-gray-950 border border-gray-700 rounded px-2 py-1 text-xs font-mono" required>
+    <button class="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 rounded text-xs">Apply</button>
+    <label class="text-xs text-gray-400 ml-3">
+      <input id="toggle-all" type="checkbox"
+             onclick="document.querySelectorAll('input.row-select').forEach(c=>c.checked=this.checked)">
+      select all
+    </label>
+    <table class="w-full mt-3 text-xs font-mono">
+      <thead class="text-gray-500">
+        <tr>
+          <th></th>
+          <th class="text-left px-2 py-1">path</th>
+          <th class="text-left px-2 py-1">id</th>
+          <th class="text-left px-2 py-1">title</th>
+          <th class="text-left px-2 py-1">tags</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for page in summary.pages[:200] %}
+        <tr class="border-t border-gray-800">
+          <td class="px-2 py-0.5">
+            <input type="checkbox" name="src" value="{{ page.path }}" class="row-select">
+          </td>
+          <td class="px-2 py-0.5">{{ page_ref(page.path) }}</td>
+          <td class="px-2 py-0.5 text-gray-400">{{ page.id }}</td>
+          <td class="px-2 py-0.5 text-gray-300">{{ page.title }}</td>
+          <td class="px-2 py-0.5 text-gray-500">{{ page.tags | join(', ') }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </form>
+  {% if summary.pages | length > 200 %}
+  <p class="text-xs text-gray-500">Showing first 200 pages — refine via tag-based move for larger vaults.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Home · llm-wiki{% endblock %}
+{% block content %}
+{% if not llm_ok %}
+<div class="bg-yellow-900/40 border border-yellow-700 text-yellow-200 rounded px-4 py-3 mb-6 text-sm">
+  <strong>Anthropic API not configured —</strong> {{ llm_reason }}.
+  The Ingest and Notion-import flows will refuse to start until this is fixed.
+  Tags, Review, Reorganize, and Health work without a key.
+  <span class="block mt-1 text-xs text-yellow-300/80">
+    Stop the server (Ctrl+C), <code>export ANTHROPIC_API_KEY=sk-ant-…</code>, then re-run <code>llm-wiki ui</code>.
+  </span>
+</div>
+{% endif %}
+<h2 class="text-2xl font-semibold mb-6">Overview</h2>
+
+<section class="grid grid-cols-4 gap-4 mb-8">
+  <div class="bg-gray-900 border border-gray-800 rounded-lg p-4">
+    <div class="text-xs text-gray-500 uppercase tracking-wide">pages</div>
+    <div class="text-3xl font-semibold">{{ stats.page_count }}</div>
+  </div>
+  <div class="bg-gray-900 border border-gray-800 rounded-lg p-4">
+    <div class="text-xs text-gray-500 uppercase tracking-wide">tags</div>
+    <div class="text-3xl font-semibold">{{ stats.tag_count }}</div>
+  </div>
+  <div class="bg-gray-900 border border-gray-800 rounded-lg p-4">
+    <div class="text-xs text-gray-500 uppercase tracking-wide">errors</div>
+    <div class="text-3xl font-semibold {% if validation.errors %}text-red-400{% endif %}">{{ validation.errors }}</div>
+  </div>
+  <div class="bg-gray-900 border border-gray-800 rounded-lg p-4">
+    <div class="text-xs text-gray-500 uppercase tracking-wide">warnings</div>
+    <div class="text-3xl font-semibold {% if validation.warnings %}text-yellow-400{% endif %}">{{ validation.warnings }}</div>
+  </div>
+</section>
+
+<section class="mb-8">
+  <h3 class="text-lg font-semibold mb-2">Top tags</h3>
+  <div>
+    {% for tag, count in stats.top_tags %}
+      <span class="inline-block text-xs px-2 py-0.5 rounded bg-gray-700 text-gray-100 mr-1 mb-1">
+        {{ tag }} <span class="text-gray-400">· {{ count }}</span>
+      </span>
+    {% endfor %}
+    {% if not stats.top_tags %}
+      <p class="text-sm text-gray-500">No tags yet — ingest some sources to populate.</p>
+    {% endif %}
+  </div>
+</section>
+
+<section class="mb-8">
+  <div class="flex items-baseline gap-2 mb-1">
+    <h3 class="text-lg font-semibold">Coverage</h3>
+    <span class="text-xs text-gray-500">· how finished each page is</span>
+  </div>
+  <p class="text-xs text-gray-300 mb-3 max-w-3xl leading-relaxed">
+    Each page in your wiki carries a label saying how done it is.
+    <span class="text-emerald-300 font-semibold">high</span> = you'd be happy to send it to a colleague —
+    explains the topic, gives details/examples, links to sources.
+    <span class="text-red-300 font-semibold">low</span> = a stub: a heading and a sentence or two, a
+    placeholder you jotted down so you wouldn't forget.
+    <span class="text-yellow-300 font-semibold">med</span> = somewhere between the two.
+    <span class="text-gray-300 font-semibold">unknown</span> = nothing has scored it yet.
+  </p>
+  <p class="text-xs text-gray-400 mb-3 max-w-3xl leading-relaxed">
+    Why it matters: when you (or Claude) sit down to flesh out the wiki, you want to work on the
+    <span class="text-red-300">low</span> pages, not rewrite the <span class="text-emerald-300">high</span> ones.
+    The label is what makes that triage one click instead of skimming 700 files.
+    {% set _all_unknown = (stats.coverage | length == 1 and stats.coverage.get('unknown')) %}
+    {% if _all_unknown %}
+    <span class="text-yellow-300 block mt-2">
+      Every page is currently <code>unknown</code>. To get real labels, open
+      <a class="underline" href="/health">/health</a> and click <strong>Rate coverage</strong> —
+      Claude scores all pages in one batched pass (≈ $0.20 for ~700 pages).
+    </span>
+    {% endif %}
+  </p>
+  <div class="flex gap-2 text-sm flex-wrap">
+    {% set _color = {'high': 'emerald-300', 'med': 'yellow-300', 'low': 'red-300', 'unknown': 'gray-300'} %}
+    {% for level, count in stats.coverage.items() %}
+      <span class="px-3 py-1 rounded bg-gray-900 border border-gray-800">
+        <span class="text-{{ _color.get(level, 'gray-300') }}">{{ level }}</span>
+        <span class="text-gray-500">·</span>
+        <span class="text-gray-100">{{ count }}</span>
+      </span>
+    {% endfor %}
+    {% if not stats.coverage %}
+      <p class="text-sm text-gray-500">No coverage data yet.</p>
+    {% endif %}
+  </div>
+</section>
+
+<section class="text-sm text-gray-400">
+  <p>Schema version:
+    <span class="text-gray-200">{{ schema_version or 'uninitialized' }}</span>
+  </p>
+</section>
+{% endblock %}

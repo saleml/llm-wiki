@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Ingest · llm-wiki{% endblock %}
+{% block content %}
+<h2 class="text-2xl font-semibold mb-4">Ingest a folder</h2>
+<p class="text-sm text-gray-400 mb-6">
+  Point llm-wiki at any folder of notes, source documents, or a Notion export.
+  Each supported file gets an LLM-suggested frontmatter; you review and approve
+  before anything is written.
+</p>
+
+<form method="post" action="/ingest" class="space-y-4 bg-gray-900 border border-gray-800 rounded-lg p-5 max-w-3xl">
+  <div>
+    <label class="block text-sm font-medium mb-1">Source folder</label>
+    <div class="flex gap-2">
+      <input name="source" id="source-input" type="text"
+             placeholder="click Browse to pick a folder"
+             class="flex-1 bg-gray-950 border border-gray-700 rounded px-3 py-2 text-sm font-mono"
+             required>
+      <button type="button"
+              class="px-3 py-2 bg-gray-800 hover:bg-gray-700 rounded text-sm"
+              onclick="document.getElementById('browser-wrap').style.display = (document.getElementById('browser-wrap').style.display === 'block' ? 'none' : 'block')">
+        Browse…
+      </button>
+    </div>
+    <p class="text-xs text-gray-500 mt-1">Nested subdirectories are walked.</p>
+    <div id="browser-wrap" class="mt-3" style="display:none;">
+      <div id="browser-frame" hx-get="/api/browse" hx-trigger="load" hx-swap="innerHTML"></div>
+      <script>
+        window.addEventListener('llm-wiki:pick-folder', function (e) {
+          document.getElementById('source-input').value = e.detail;
+          document.getElementById('browser-wrap').style.display = 'none';
+        });
+      </script>
+    </div>
+  </div>
+
+  <div>
+    <label class="block text-sm font-medium mb-1">Exclude globs (one per line, optional)</label>
+    <textarea name="exclude" rows="3"
+              placeholder="MAIN HQ*/**&#10;Untitled*.md"
+              class="w-full bg-gray-950 border border-gray-700 rounded px-3 py-2 text-sm font-mono"></textarea>
+  </div>
+
+  <div class="flex items-center gap-2">
+    <input type="checkbox" name="notion_mode" id="notion_mode" value="on" checked
+           class="rounded">
+    <label for="notion_mode" class="text-sm">
+      This is a Notion export (enable Notion preprocessing: UUID stripping,
+      sibling CSV merge, pure-index → hub, asset inlining)
+    </label>
+  </div>
+
+  <div class="flex items-center gap-2 pt-2">
+    <button type="submit"
+            class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded text-sm font-medium">
+      Plan ingest
+    </button>
+    <span class="text-xs text-gray-500">
+      This runs Claude on each file to suggest frontmatter. Nothing is written to the vault
+      until you approve the review.
+    </span>
+  </div>
+</form>
+
+{% if jobs %}
+<h3 class="text-lg font-semibold mt-10 mb-2">Recent jobs</h3>
+<table class="text-sm border border-gray-800 w-full max-w-3xl">
+  <thead class="bg-gray-900 text-gray-400">
+    <tr>
+      <th class="text-left px-3 py-2">ID</th>
+      <th class="text-left px-3 py-2">Source</th>
+      <th class="text-left px-3 py-2">Phase</th>
+      <th class="text-left px-3 py-2">Progress</th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for job in jobs %}
+    <tr class="border-t border-gray-800">
+      <td class="px-3 py-2 font-mono text-gray-500">{{ job.id }}</td>
+      <td class="px-3 py-2 text-xs break-all">{{ job.source_root }}</td>
+      <td class="px-3 py-2">{{ job.phase }}</td>
+      <td class="px-3 py-2">{{ job.progress }}{% if job.total %} / {{ job.total }}{% endif %}</td>
+      <td class="px-3 py-2"><a class="text-indigo-400 hover:underline" href="/ingest/{{ job.id }}">open</a></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

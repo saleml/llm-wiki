@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}Notion import · llm-wiki{% endblock %}
+{% block content %}
+<h2 class="text-2xl font-semibold mb-2">Import a Notion export</h2>
+<p class="text-sm text-gray-400 mb-6 max-w-3xl">
+  Point at the unzipped folder of a Notion
+  <em>"Markdown &amp; CSV"</em> export (with <em>Create folders for subpages</em> on).
+  llm-wiki will walk the tree, strip Notion's UUID suffixes, classify
+  pure-index pages as hubs, merge sibling database CSVs, rewrite internal
+  page-to-page links as wikilinks, and ask Claude to suggest frontmatter
+  per page. Nothing is written to the vault until you approve the review.
+</p>
+
+<div class="bg-gray-900 border border-gray-800 rounded-lg p-5 max-w-3xl space-y-4">
+  <div>
+    <label class="block text-sm font-medium mb-1">Unzipped export folder</label>
+    <div class="flex gap-2">
+      <input
+        type="text"
+        name="source"
+        id="source-input"
+        class="flex-1 bg-gray-950 border border-gray-700 rounded px-3 py-2 text-sm font-mono"
+        placeholder="click Browse to pick a folder"
+        hx-post="/notion/detect"
+        hx-trigger="change delay:400ms"
+        hx-target="#detect-result"
+        hx-swap="innerHTML"
+        hx-include="this">
+      <button type="button"
+              class="px-3 py-2 bg-gray-800 hover:bg-gray-700 rounded text-sm"
+              onclick="document.getElementById('browser-wrap').style.display = (document.getElementById('browser-wrap').style.display === 'block' ? 'none' : 'block')">
+        Browse…
+      </button>
+    </div>
+  </div>
+
+  <div id="browser-wrap" style="display:none;">
+    <div id="browser-frame" hx-get="/api/browse" hx-trigger="load" hx-swap="innerHTML"></div>
+    <script>
+      window.addEventListener('llm-wiki:pick-folder', function (e) {
+        var s = document.getElementById('source-input');
+        s.value = e.detail;
+        s.dispatchEvent(new Event('change', {bubbles: true}));
+        document.getElementById('browser-wrap').style.display = 'none';
+      });
+    </script>
+  </div>
+
+  <div id="detect-result" class="text-xs text-gray-500">
+    Browse to (or paste) an absolute path above; llm-wiki will check
+    whether it looks like a Notion export before starting.
+  </div>
+
+  <form method="post" action="/notion/start" class="flex items-center gap-3">
+    <input type="hidden" name="source" id="source-mirror">
+    <button type="submit"
+            class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded text-sm font-medium disabled:opacity-50"
+            onclick="document.getElementById('source-mirror').value = document.getElementById('source-input').value">
+      Start Notion import →
+    </button>
+    <span class="text-xs text-gray-500">
+      Applies defaults: skip <code class="text-gray-300">MAIN HQ*/**</code>
+      and <code class="text-gray-300">Untitled*.md</code>.
+    </span>
+  </form>
+</div>
+
+<div class="mt-6 bg-gray-900 border border-yellow-700/40 rounded-lg p-5 max-w-3xl">
+  <h3 class="text-sm font-semibold text-yellow-200">Already migrated? Re-flow from saved plan</h3>
+  <p class="text-xs text-gray-400 mt-1 mb-3">
+    Wipes the previously written canonical pages and the <code>assets/</code>
+    folder, then re-runs pass 2 against the existing plan in
+    <code>.llm-wiki/notion_state.json</code>. <strong>No new LLM calls</strong> — only the
+    body composition (parent tags, H1 dedup, link rewriting) is redone with
+    the current code. Use after a tool update.
+  </p>
+  <form method="post" action="/notion/rewrite-from" class="flex items-center gap-3">
+    <input type="hidden" name="source" id="rewrite-source-mirror">
+    <button type="submit"
+            class="px-4 py-2 bg-yellow-600 hover:bg-yellow-500 rounded text-sm font-medium"
+            onclick="document.getElementById('rewrite-source-mirror').value = document.getElementById('source-input').value">
+      Re-flow from existing plan
+    </button>
+    <span class="text-xs text-gray-500">
+      Same path as above; nothing in the plan is re-planned.
+    </span>
+  </form>
+</div>
+
+<section class="mt-10 text-xs text-gray-500 max-w-3xl">
+  <h3 class="text-sm text-gray-400 mb-2">What happens during the import</h3>
+  <ol class="list-decimal pl-5 space-y-1">
+    <li>Walks every <code>.md</code> under the source folder.</li>
+    <li>For each page: strips the Notion UUID suffix, classifies the body,
+        merges any sibling <code>.csv</code> database view.</li>
+    <li>Calls Claude (one call per non-hub page) for id / title / description /
+        summary / tags. Pure-nav pages become hubs for free (no LLM call).</li>
+    <li>Builds a <code>source → canonical-id</code> map so pass 2 can rewrite
+        internal <code>.md</code>/<code>.csv</code> links as
+        <code>[[wikilinks]]</code>.</li>
+    <li>Review step: every suggestion is editable before anything is written.</li>
+    <li>On apply, inline images/PDFs are copied into <code>assets/</code> with
+        namespaced filenames; unreferenced media are swept in as a final step.</li>
+  </ol>
+</section>
+{% endblock %}

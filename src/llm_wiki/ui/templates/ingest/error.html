@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Ingest failed · llm-wiki{% endblock %}
+{% block content %}
+<h2 class="text-2xl font-semibold mb-1 text-red-400">Ingest failed</h2>
+<p class="text-sm text-gray-500 mb-6">{{ job.source_root }}</p>
+
+<pre class="bg-gray-900 border border-red-900/60 rounded p-4 text-sm text-red-300 whitespace-pre-wrap">{{ job.error }}</pre>
+
+<p class="mt-4 text-sm"><a href="/ingest" class="text-indigo-400 hover:underline">← back</a></p>
+{% endblock %}

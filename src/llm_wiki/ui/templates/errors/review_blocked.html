@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Review blocked · llm-wiki{% endblock %}
+{% block content %}
+<h2 class="text-2xl font-semibold mb-2 text-yellow-300">Review can't run yet</h2>
+<p class="text-sm text-gray-400 mb-6 max-w-2xl">
+  llm-wiki refused to apply structural fixes for the reason below.
+  This is a safety check — `review run --apply` mutates many pages and
+  needs a way to roll back.
+</p>
+
+<pre class="bg-gray-900 border border-yellow-700/40 rounded p-3 text-sm text-yellow-200 mb-6 max-w-2xl">{{ reason }}</pre>
+
+{% if 'git repository' in reason %}
+<h3 class="text-sm font-semibold mb-2">Quick fix</h3>
+<p class="text-sm text-gray-300 max-w-2xl mb-3">
+  Initialize the vault as a git repo (a one-time operation, all
+  llm-wiki structural reviews use git checkpoints before/after).
+</p>
+<form method="post" action="/review/git-init">
+  <button class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 rounded text-sm font-medium">
+    git init &amp; commit current state
+  </button>
+</form>
+<p class="text-[11px] text-gray-500 mt-3">
+  After this completes you'll see a `last_review_result` flash on the
+  Review page. Then click <strong>Apply</strong> on the structural
+  review again.
+</p>
+{% endif %}
+
+<p class="mt-6 text-sm"><a href="/review" class="text-indigo-400 hover:underline">← back to review</a></p>
+{% endblock %}

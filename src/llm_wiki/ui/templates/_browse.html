@@ -1,0 +1,47 @@
+<div class="bg-gray-950 border border-gray-700 rounded p-3 text-sm">
+  <div class="flex items-center gap-1 text-xs text-gray-400 mb-2 flex-wrap">
+    {% for name, p in breadcrumbs %}
+      <button type="button"
+              class="hover:text-indigo-300 hover:underline"
+              hx-get="/api/browse?path={{ p|urlencode }}"
+              hx-target="#browser-frame"
+              hx-swap="innerHTML">{{ name }}</button>
+      {% if not loop.last %}<span class="text-gray-600">/</span>{% endif %}
+    {% endfor %}
+  </div>
+
+  <div class="flex items-center gap-2 text-xs mb-2">
+    <button type="button"
+            class="px-2 py-1 bg-gray-800 rounded hover:bg-gray-700"
+            hx-get="/api/browse?path={{ home|urlencode }}"
+            hx-target="#browser-frame"
+            hx-swap="innerHTML">~ home</button>
+    {% if parent %}
+    <button type="button"
+            class="px-2 py-1 bg-gray-800 rounded hover:bg-gray-700"
+            hx-get="/api/browse?path={{ parent|urlencode }}"
+            hx-target="#browser-frame"
+            hx-swap="innerHTML">up ↑</button>
+    {% endif %}
+    <button type="button"
+            class="ml-auto px-3 py-1 bg-emerald-700 hover:bg-emerald-600 rounded font-medium"
+            data-pick="{{ current }}"
+            onclick="window.dispatchEvent(new CustomEvent('llm-wiki:pick-folder', {detail: '{{ current|escape }}'}))">
+      use this folder →
+    </button>
+  </div>
+
+  <ul class="max-h-64 overflow-auto divide-y divide-gray-800 text-xs">
+    {% for entry in entries %}
+    <li>
+      <button type="button"
+              class="w-full text-left px-2 py-1 hover:bg-gray-800 font-mono"
+              hx-get="/api/browse?path={{ entry.path|urlencode }}"
+              hx-target="#browser-frame"
+              hx-swap="innerHTML">📁 {{ entry.name }}</button>
+    </li>
+    {% else %}
+    <li class="px-2 py-2 text-gray-500">(no subfolders)</li>
+    {% endfor %}
+  </ul>
+</div>

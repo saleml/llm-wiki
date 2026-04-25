@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% block title %}Health · llm-wiki{% endblock %}
+{% block content %}
+<h2 class="text-2xl font-semibold mb-6">Vault health</h2>
+
+{% if request.app.state.last_health_action %}
+<div class="bg-emerald-900/40 border border-emerald-700 text-emerald-200 text-xs rounded px-3 py-2 mb-6">
+  Last action: {{ request.app.state.last_health_action }}
+</div>
+{% endif %}
+
+<section class="grid grid-cols-3 gap-3 mb-6 text-sm">
+  <form method="post" action="/health/run-structural"
+        class="bg-gray-900 border border-gray-800 rounded p-3 flex justify-between items-center">
+    <div class="text-xs text-gray-400">Apply structural fixes (Summary / Related scaffold, frontmatter normalization, tag-similarity related links). Git-checkpointed.</div>
+    <button class="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 rounded text-xs ml-3 whitespace-nowrap">Run review</button>
+  </form>
+  <form method="post" action="/health/fix-all-dangling"
+        class="bg-gray-900 border border-gray-800 rounded p-3 flex justify-between items-center">
+    <div class="text-xs text-gray-400">Create stub pages for every unresolved <code>[[wikilink]]</code> target so navigation works.</div>
+    <button class="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 rounded text-xs ml-3 whitespace-nowrap">Fix all dangling</button>
+  </form>
+  <form method="post" action="/health/mark-stale-as-low"
+        class="bg-gray-900 border border-gray-800 rounded p-3 flex justify-between items-center">
+    <div class="text-xs text-gray-400">Set <code>coverage: low</code> on every page whose tracked source changed on disk, so it surfaces in next-revisit queues.</div>
+    <button class="px-3 py-1 bg-yellow-700 hover:bg-yellow-600 rounded text-xs ml-3 whitespace-nowrap">Mark stale → low</button>
+  </form>
+  <form method="post" action="/health/rate-coverage"
+        class="bg-gray-900 border border-emerald-700/40 rounded p-3 flex justify-between items-center">
+    <div class="text-xs text-gray-400">
+      <strong class="text-emerald-300">Rate coverage on every page</strong> via Claude (low/med/high).
+      Hubs auto-rate high; stubs auto-rate low; already-rated skipped.
+    </div>
+    <button class="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 rounded text-xs ml-3 whitespace-nowrap">Rate coverage</button>
+  </form>
+  <form method="post" action="/health/suggest-fixes"
+        class="bg-gray-900 border border-emerald-700/40 rounded p-3 flex justify-between items-center col-span-2">
+    <div class="text-xs text-gray-400">
+      <strong class="text-emerald-300">Suggest fixes for everything</strong> — every error / warning gets a
+      proposed remediation (LLM where it needs semantics, deterministic where it doesn't).
+      You review the list with all fixes preselected, uncheck anything you disagree with, hit Apply.
+    </div>
+    <button class="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 rounded text-xs ml-3 whitespace-nowrap">Suggest fixes</button>
+  </form>
+</section>
+
+<section class="grid grid-cols-5 gap-3 mb-8">
+  <div class="bg-gray-900 border border-gray-800 rounded p-3">
+    <div class="text-xs text-gray-500 uppercase">errors</div>
+    <div class="text-2xl {% if validation.error_count %}text-red-400{% endif %}">{{ validation.error_count }}</div>
+  </div>
+  <div class="bg-gray-900 border border-gray-800 rounded p-3">
+    <div class="text-xs text-gray-500 uppercase">warnings</div>
+    <div class="text-2xl {% if validation.warning_count %}text-yellow-400{% endif %}">{{ validation.warning_count }}</div>
+  </div>
+  <div class="bg-gray-900 border border-gray-800 rounded p-3">
+    <div class="text-xs text-gray-500 uppercase">stale sources</div>
+    <div class="text-2xl {% if stale.stale %}text-yellow-400{% endif %}">{{ stale.stale | length }}</div>
+  </div>
+  <div class="bg-gray-900 border border-gray-800 rounded p-3" title="Pages that are still stubs (a heading + a sentence or two). These are the ones to flesh out next. Click 'Rate coverage' below to label every page automatically.">
+    <div class="text-xs text-gray-500 uppercase">stubs (low coverage)</div>
+    <div class="text-2xl">{{ low_coverage | length }}</div>
+  </div>
+  <div class="bg-gray-900 border border-gray-800 rounded p-3">
+    <div class="text-xs text-gray-500 uppercase">pages</div>
+    <div class="text-2xl">{{ inspection.canonical_page_count }}</div>
+  </div>
+</section>
+
+<section class="mb-8">
+  <h3 class="text-lg font-semibold mb-2">Finding breakdown</h3>
+  {% if finding_summary %}
+  <table class="text-xs w-full max-w-3xl">
+    <thead class="text-gray-500">
+      <tr>
+        <th class="text-left px-2 py-1">severity</th>
+        <th class="text-left px-2 py-1">type</th>
+        <th class="text-right px-2 py-1">count</th>
+        <th class="text-left px-2 py-1">action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in finding_summary %}
+      <tr class="border-t border-gray-800">
+        <td class="px-2 py-0.5 {% if row.severity == 'error' %}text-red-400{% else %}text-yellow-400{% endif %}">{{ row.severity }}</td>
+        <td class="px-2 py-0.5 font-mono">{{ row.type }}</td>
+        <td class="px-2 py-0.5 text-right">{{ row.count }}</td>
+        <td class="px-2 py-0.5">
+          {% set fix = quick_fixes.get(row.type) %}
+          {% if fix %}
+            <a href="{{ fix[0] }}" class="text-indigo-400 hover:underline">{{ fix[1] }}</a>
+          {% else %}
+            <span class="text-gray-600">—</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="text-xs text-emerald-400">Clean. No findings.</p>
+  {% endif %}
+</section>
+
+<section class="mb-8">
+  <h3 class="text-lg font-semibold mb-2">Top hubs (by graph degree)</h3>
+  <div class="flex flex-wrap gap-2">
+    {% for hub in inspection.likely_hubs[:8] %}
+    <span class="px-2 py-1 bg-gray-900 border border-gray-800 rounded text-xs">
+      <span class="font-mono">{{ hub.id }}</span>
+      <span class="text-gray-500">· deg {{ hub.degree }}
+        (in {{ hub.inbound }} / out {{ hub.outbound }})</span>
+    </span>
+    {% endfor %}
+  </div>
+</section>
+
+{% if recommendations %}
+<section class="mb-8">
+  <h3 class="text-lg font-semibold mb-2">Review recommendations ({{ recommendations | length }})</h3>
+  <ul class="text-xs space-y-1 font-mono">
+    {% for rec in recommendations[:20] %}
+    <li>
+      <span class="text-gray-500">{{ rec.type }}</span>
+      {% if rec.get('title') %}· {{ rec.title }}{% endif %}
+      {% if rec.get('topic') %}· {{ rec.topic }}{% endif %}
+      <span class="text-gray-600">({{ rec.get('paths', []) | length }} pages)</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="mb-8">
+  <h3 class="text-lg font-semibold mb-2">Link graph</h3>
+  <p class="text-[11px] text-gray-500 mb-2">
+    Live view of <code>[[wikilinks]]</code> between canonical pages. Drag nodes, scroll to zoom.
+  </p>
+  <div id="graph" style="height: 500px;" class="bg-gray-950 border border-gray-800 rounded"></div>
+</section>
+
+<script src="https://unpkg.com/vis-network@9.1.9/dist/vis-network.min.js"></script>
+<script>
+  (async function () {
+    try {
+      const res = await fetch('/health/graph.json');
+      const data = await res.json();
+      const nodes = new vis.DataSet(
+        data.nodes.map(n => ({ id: n.id, label: n.title, title: n.id }))
+      );
+      const edges = new vis.DataSet(
+        data.edges.map(e => ({ from: e.from, to: e.to, arrows: 'to' }))
+      );
+      const container = document.getElementById('graph');
+      new vis.Network(
+        container,
+        { nodes, edges },
+        {
+          nodes: {
+            shape: 'dot',
+            size: 12,
+            font: { color: '#ddd', size: 10 },
+            color: { background: '#4338ca', border: '#312e81' },
+          },
+          edges: {
+            color: { color: '#374151' },
+            smooth: false,
+          },
+          physics: {
+            stabilization: { iterations: 200 },
+            barnesHut: { gravitationalConstant: -6000 },
+          },
+        }
+      );
+    } catch (e) {
+      document.getElementById('graph').innerText = 'Graph failed to load: ' + e;
+    }
+  })();
+</script>
+{% endblock %}

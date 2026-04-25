@@ -1,0 +1,47 @@
+{% if actions %}
+<form method="post" action="/organize/apply-actions"
+      class="mt-4 bg-gray-900 border border-emerald-700/40 rounded p-4">
+  <div class="flex items-center gap-3 mb-3 text-sm">
+    <button type="submit" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 rounded font-medium">
+      Apply selected actions
+    </button>
+    <label class="text-xs text-gray-400 flex items-center gap-1">
+      <input type="checkbox" id="org-toggle-all" checked
+             onclick="document.querySelectorAll('input.org-row').forEach(c=>c.checked=this.checked)">
+      select all
+    </label>
+    <span class="text-xs text-gray-500">
+      {{ actions | length }} action{{ '' if actions|length == 1 else 's' }} proposed (target ≤ {{ target }} folders)
+    </span>
+  </div>
+
+  <div class="space-y-2">
+    {% for a in actions %}
+    <div class="bg-gray-950 border border-gray-800 rounded p-3 text-xs">
+      <label class="flex items-start gap-3 cursor-pointer">
+        <input type="checkbox" name="action" class="org-row mt-0.5"
+               value="{{ a.kind }}|{{ a.folder or '' }}|{{ a.tag or '' }}" checked>
+        <div class="flex-1">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="px-2 py-0.5 rounded bg-indigo-900/60 text-indigo-200 font-mono">{{ a.kind }}</span>
+            {% if a.kind == "create-folder" %}
+              <span>create <code>{{ a.folder }}/</code></span>
+            {% elif a.kind == "move-tagged" %}
+              <span>move all <code>{{ a.tag }}</code> → <code>{{ a.folder }}/</code></span>
+            {% endif %}
+          </div>
+          {% if a.reason %}
+          <p class="text-gray-400 mt-1">{{ a.reason }}</p>
+          {% endif %}
+        </div>
+      </label>
+    </div>
+    {% endfor %}
+  </div>
+</form>
+{% else %}
+<div class="mt-4 bg-gray-900 border border-gray-800 rounded p-4 text-sm text-gray-400">
+  Claude didn't propose any actions — current organization may already
+  satisfy the target.
+</div>
+{% endif %}

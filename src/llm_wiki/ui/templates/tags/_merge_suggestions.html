@@ -1,0 +1,69 @@
+{% if groups %}
+<form method="post" action="/tags/apply-merges"
+      class="mt-4 bg-gray-900 border border-emerald-700/40 rounded p-4">
+  <input type="hidden" name="prefix" value="{{ prefix }}">
+
+  <div class="flex items-center gap-3 mb-3 text-sm">
+    <button type="submit" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 rounded font-medium">
+      Apply selected merges
+    </button>
+    <label class="text-xs text-gray-400 flex items-center gap-1">
+      <input type="checkbox" id="merge-toggle-all" checked
+             onclick="document.querySelectorAll('input.merge-row').forEach(c=>c.checked=this.checked)">
+      select all
+    </label>
+    <span class="text-xs text-gray-500">
+      {{ groups | length }} group{{ '' if groups|length == 1 else 's' }}
+      proposed for <code>{{ prefix }}/</code>
+      (target ≤ {{ target }} · current {{ current_count }})
+    </span>
+  </div>
+
+  <div class="space-y-2">
+    {% for g in groups %}
+    <div class="bg-gray-950 border border-gray-800 rounded p-3 text-xs">
+      <label class="flex items-start gap-3 cursor-pointer">
+        <input type="checkbox" name="merge"
+               value="{{ g.target }}|{{ g.sources | join(',') }}"
+               class="merge-row mt-0.5" checked>
+        <div class="flex-1">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="font-mono text-emerald-300">{{ prefix }}/{{ g.target }}</span>
+            <span class="text-gray-500">←</span>
+            <span class="font-mono text-yellow-300">
+              {% for s in g.sources %}<span class="inline-block bg-gray-800 rounded px-1 mr-1">{{ s }}</span>{% endfor %}
+            </span>
+            <span class="text-gray-500 text-[10px]">({{ g.sources | length }} →1)</span>
+          </div>
+          {% if g.reason %}
+          <p class="text-gray-400 mt-1">{{ g.reason }}</p>
+          {% endif %}
+        </div>
+      </label>
+    </div>
+    {% endfor %}
+  </div>
+</form>
+{% else %}
+<div class="mt-4 bg-gray-900 border border-yellow-700/40 rounded p-4 text-sm">
+  <p class="text-yellow-300 mb-2">
+    Claude returned no merge groups for <code>{{ prefix }}/</code>
+    (target ≤ {{ target }}, current {{ current_count }}).
+  </p>
+  {% if parse_error %}
+  <p class="text-xs text-gray-400 mb-2">Reason: <code>{{ parse_error }}</code></p>
+  {% endif %}
+  {% if raw_response %}
+  <details class="bg-gray-950 border border-gray-800 rounded mt-2">
+    <summary class="cursor-pointer px-3 py-2 text-xs text-gray-400">
+      Raw response from {{ model or 'Claude' }} ({{ raw_response | length }} chars) — click to expand
+    </summary>
+    <pre class="px-3 py-2 text-[11px] font-mono text-gray-300 overflow-auto max-h-96 whitespace-pre-wrap">{{ raw_response }}</pre>
+  </details>
+  {% endif %}
+  <p class="text-xs text-gray-500 mt-3">
+    Tips: lower the target further to push Claude harder, or try the request
+    again — large tag sets can hit rate-limit or token limits intermittently.
+  </p>
+</div>
+{% endif %}

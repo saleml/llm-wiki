@@ -1,0 +1,5 @@
+{# Reusable page-reference span: hover triggers /api/page-preview popover. #}
+{%- macro page_ref(path, label=None) -%}
+<span class="page-hover hover:text-indigo-300 cursor-help underline decoration-dotted decoration-gray-600 underline-offset-2"
+      data-page-path="{{ path }}">{{ label or path }}</span>
+{%- endmacro -%}

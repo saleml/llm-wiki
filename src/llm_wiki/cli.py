@@ -462,6 +462,31 @@ def review_duplicates_cmd(app: AppContext, apply: bool, threshold: float) -> Non
         emit(find_duplicate_groups(vault, threshold=threshold))
 
 
+@main.command("ui")
+@click.option("--host", default="127.0.0.1", show_default=True)
+@click.option("--port", default=8765, show_default=True, type=int)
+@click.option("--open-browser/--no-open-browser", default=True, show_default=True)
+@click.pass_obj
+def ui_cmd(app: AppContext, host: str, port: int, open_browser: bool) -> None:
+    """Launch the browser UI against the vault.
+
+    Install UI deps first: ``pip install llm-wiki[ui]``.
+    """
+
+    try:
+        from .ui.server import run_server
+    except ImportError as exc:
+        raise click.ClickException(
+            f"UI dependencies are not installed. Run `pip install llm-wiki[ui]`. ({exc})"
+        ) from exc
+    run_server(
+        vault=app.existing_vault(),
+        host=host,
+        port=port,
+        open_browser=open_browser,
+    )
+
+
 @review.command("run")
 @click.option("--apply/--no-apply", default=False, help="Apply safe structural fixes during review.")
 @click.option(
