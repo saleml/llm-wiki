@@ -404,6 +404,14 @@ migrate.add_command(migrate_notion_preprocessed_cmd, name="notion")
     help="Skip source paths matching this glob (relative to --source). "
     "Repeat for multiple patterns, e.g. --exclude 'MAIN HQ/*' --exclude 'Untitled*.md'.",
 )
+@click.option(
+    "--rewrite",
+    is_flag=True,
+    default=False,
+    help="Before applying, delete previously written canonical pages and clear "
+    "their `output_path` records. Useful for re-flowing the vault after a "
+    "body-composition fix without re-spending LLM tokens.",
+)
 @click.pass_obj
 def migrate_notion_raw_cmd(
     app: AppContext,
@@ -413,6 +421,7 @@ def migrate_notion_raw_cmd(
     model: str | None,
     resume: bool,
     excludes: tuple[str, ...],
+    rewrite: bool,
 ) -> None:
     """Migrate a raw Notion 'Markdown & CSV' export into the vault."""
 
@@ -425,6 +434,7 @@ def migrate_notion_raw_cmd(
             model=model,
             resume=resume,
             exclude_patterns=list(excludes),
+            rewrite=rewrite,
         )
     )
 

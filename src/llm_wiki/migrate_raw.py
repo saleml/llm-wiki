@@ -268,6 +268,38 @@ def _build_parent_map(
     return parents
 
 
+def rewrite_pages_from_plan(vault: Path) -> dict[str, Any]:
+    """Clear written outputs from notion_state.json and delete the canonical
+    pages they wrote, so a follow-up `migrate_notion_raw(..., apply_changes=True)`
+    re-runs pass 2 with whatever the latest body-composition logic is.
+
+    Returns ``{"deleted": <n>, "cleared_records": <n>}``.
+    """
+
+    state = load_state(vault)
+    deleted = 0
+    cleared = 0
+    for source_key, rec in state.get("records", {}).items():
+        out = rec.get("output_path")
+        if out:
+            target = vault / out
+            if target.exists():
+                target.unlink()
+                deleted += 1
+            rec.pop("output_path", None)
+            rec.pop("assets_copied", None)
+            rec.pop("hub_links_resolved", None)
+            cleared += 1
+    save_state(vault, state)
+    # Wipe the assets/ folder so namespaced asset copies don't accumulate.
+    assets_dir = vault / "assets"
+    if assets_dir.exists():
+        import shutil as _shutil
+
+        _shutil.rmtree(assets_dir)
+    return {"deleted_canonical_pages": deleted, "cleared_records": cleared}
+
+
 def migrate_notion_raw(
     vault: Path,
     source_root: Path,
@@ -280,6 +312,7 @@ def migrate_notion_raw(
     on_record: Callable[[dict[str, Any]], None] | None = None,
     resume: bool = True,
     exclude_patterns: list[str] | None = None,
+    rewrite: bool = False,
 ) -> dict[str, Any]:
     """Migrate a raw Notion export into ``vault`` in two passes.
 
@@ -295,6 +328,9 @@ def migrate_notion_raw(
 
     assets_dir = vault / "assets"
     taxonomy = taxonomy or load_taxonomy(vault)
+
+    if rewrite and apply_changes:
+        rewrite_pages_from_plan(vault)
 
     state = load_state(vault) if resume else {"version": STATE_VERSION, "plan": {}, "records": {}}
     plan: dict[str, dict[str, Any]] = state.get("plan", {})

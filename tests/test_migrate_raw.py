@@ -417,6 +417,49 @@ def test_migrate_notion_raw_adds_parent_tag_for_children(tmp_path: Path) -> None
     assert blitz.metadata.get("parent") == "misc"
 
 
+def test_rewrite_pages_from_plan_clears_outputs_and_assets(tmp_path: Path) -> None:
+    """rewrite=True wipes prior canonical outputs + assets/, then re-runs
+    pass 2 with the new body composition. No LLM calls needed."""
+
+    from llm_wiki.migrate_raw import rewrite_pages_from_plan
+
+    vault = _init_vault(tmp_path)
+    src = tmp_path / "export"
+    src.mkdir()
+    (src / "alpha.md").write_text("# Alpha\nbody\n", encoding="utf-8")
+
+    client = _StubClient(_suggest_builder({}))
+    migrate_notion_raw(
+        vault=vault, source_root=src, apply_changes=True, client=client
+    )
+    assert (vault / "generated-title.md").exists()
+
+    # Drop a fake asset to simulate post-migration accumulation.
+    (vault / "assets").mkdir(exist_ok=True)
+    (vault / "assets" / "stale.txt").write_text("stale", encoding="utf-8")
+
+    # Rewrite-only re-run: no client, no env key.
+    import os
+
+    saved = os.environ.pop("ANTHROPIC_API_KEY", None)
+    try:
+        result = migrate_notion_raw(
+            vault=vault,
+            source_root=src,
+            apply_changes=True,
+            client=None,
+            rewrite=True,
+        )
+    finally:
+        if saved is not None:
+            os.environ["ANTHROPIC_API_KEY"] = saved
+
+    assert result["processed_count"] >= 1
+    assert (vault / "generated-title.md").exists()
+    # The stale asset is gone; assets/ was wiped before re-run.
+    assert not (vault / "assets" / "stale.txt").exists()
+
+
 def test_migrate_notion_raw_pass2_resume_works_without_client(tmp_path: Path) -> None:
     """A fully-planned vault can be re-applied without an Anthropic client.
 
