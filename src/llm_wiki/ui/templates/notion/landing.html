@@ -32,16 +32,38 @@
     Notion export before starting.
   </div>
 
-  <form method="post" action="/notion/start">
+  <form method="post" action="/notion/start" class="flex items-center gap-3">
     <input type="hidden" name="source" id="source-mirror">
     <button type="submit"
             class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded text-sm font-medium disabled:opacity-50"
             onclick="document.getElementById('source-mirror').value = document.getElementById('source-input').value">
       Start Notion import →
     </button>
-    <span class="text-xs text-gray-500 ml-3">
+    <span class="text-xs text-gray-500">
       Applies defaults: skip <code class="text-gray-300">MAIN HQ*/**</code>
       and <code class="text-gray-300">Untitled*.md</code>.
+    </span>
+  </form>
+</div>
+
+<div class="mt-6 bg-gray-900 border border-yellow-700/40 rounded-lg p-5 max-w-3xl">
+  <h3 class="text-sm font-semibold text-yellow-200">Already migrated? Re-flow from saved plan</h3>
+  <p class="text-xs text-gray-400 mt-1 mb-3">
+    Wipes the previously written canonical pages and the <code>assets/</code>
+    folder, then re-runs pass 2 against the existing plan in
+    <code>.llm-wiki/notion_state.json</code>. <strong>No new LLM calls</strong> — only the
+    body composition (parent tags, H1 dedup, link rewriting) is redone with
+    the current code. Use after a tool update.
+  </p>
+  <form method="post" action="/notion/rewrite-from" class="flex items-center gap-3">
+    <input type="hidden" name="source" id="rewrite-source-mirror">
+    <button type="submit"
+            class="px-4 py-2 bg-yellow-600 hover:bg-yellow-500 rounded text-sm font-medium"
+            onclick="document.getElementById('rewrite-source-mirror').value = document.getElementById('source-input').value">
+      Re-flow from existing plan
+    </button>
+    <span class="text-xs text-gray-500">
+      Same path as above; nothing in the plan is re-planned.
     </span>
   </form>
 </div>

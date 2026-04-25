@@ -57,6 +57,64 @@ def notion_detect(request: Request, source: str = Form(...)):
     )
 
 
+@router.post("/notion/rewrite")
+def notion_rewrite(request: Request):
+    """Re-flow every page from the saved plan with the latest body logic.
+
+    No LLM tokens are spent. Pre-existing canonical pages are deleted,
+    `assets/` is wiped, and pass 2 re-runs against the saved plan.
+    """
+
+    from .ingest import _registry
+    from ...migrate_raw import _state_path, load_state, migrate_notion_raw
+
+    vault = request.app.state.vault
+    state = load_state(vault)
+    if not state.get("plan"):
+        return RedirectResponse(url="/notion?msg=no-plan", status_code=303)
+
+    # Re-derive the source_root from the first plan entry's relative key.
+    # All plan keys are relative to source_root, but we don't store the
+    # absolute root anywhere. The state file lives at <vault>/.llm-wiki —
+    # we ask the user to re-supply the source via the form.
+    raise HTTPException(
+        status_code=400,
+        detail="Use POST /notion/rewrite-from with `source=<path>` to re-flow.",
+    )
+
+
+@router.post("/notion/rewrite-from")
+def notion_rewrite_from(request: Request, source: str = Form(...)):
+    from .ingest import _registry
+    from ...migrate_raw import migrate_notion_raw
+
+    vault = request.app.state.vault
+    path = Path(source).expanduser().resolve()
+    if not path.is_dir():
+        raise HTTPException(status_code=400, detail=f"Not a directory: {path}")
+
+    reg = _registry(request)
+    job = reg.create(source_root=str(path), vault=str(vault))
+
+    def _target(job):
+        # No client needed: pass 2 only, plan is reused.
+        result = migrate_notion_raw(
+            vault=Path(vault),
+            source_root=path,
+            apply_changes=True,
+            client=None,
+            rewrite=True,
+        )
+        job.result = result
+        import time
+
+        job.finished_at = time.time()
+        job.phase = "done"
+
+    reg.run_in_background(job, _target)
+    return RedirectResponse(url=f"/ingest/{job.id}", status_code=303)
+
+
 @router.post("/notion/start")
 def notion_start(request: Request, source: str = Form(...)):
     path = Path(source).expanduser().resolve()
