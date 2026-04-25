@@ -3,6 +3,30 @@
 {% block content %}
 <h2 class="text-2xl font-semibold mb-6">Vault health</h2>
 
+{% if request.app.state.last_health_action %}
+<div class="bg-emerald-900/40 border border-emerald-700 text-emerald-200 text-xs rounded px-3 py-2 mb-6">
+  Last action: {{ request.app.state.last_health_action }}
+</div>
+{% endif %}
+
+<section class="grid grid-cols-3 gap-3 mb-6 text-sm">
+  <form method="post" action="/health/run-structural"
+        class="bg-gray-900 border border-gray-800 rounded p-3 flex justify-between items-center">
+    <div class="text-xs text-gray-400">Apply structural fixes (Summary / Related scaffold, frontmatter normalization, tag-similarity related links). Git-checkpointed.</div>
+    <button class="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 rounded text-xs ml-3 whitespace-nowrap">Run review</button>
+  </form>
+  <form method="post" action="/health/fix-all-dangling"
+        class="bg-gray-900 border border-gray-800 rounded p-3 flex justify-between items-center">
+    <div class="text-xs text-gray-400">Create stub pages for every unresolved <code>[[wikilink]]</code> target so navigation works.</div>
+    <button class="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 rounded text-xs ml-3 whitespace-nowrap">Fix all dangling</button>
+  </form>
+  <form method="post" action="/health/mark-stale-as-low"
+        class="bg-gray-900 border border-gray-800 rounded p-3 flex justify-between items-center">
+    <div class="text-xs text-gray-400">Set <code>coverage: low</code> on every page whose tracked source changed on disk, so it surfaces in next-revisit queues.</div>
+    <button class="px-3 py-1 bg-yellow-700 hover:bg-yellow-600 rounded text-xs ml-3 whitespace-nowrap">Mark stale → low</button>
+  </form>
+</section>
+
 <section class="grid grid-cols-5 gap-3 mb-8">
   <div class="bg-gray-900 border border-gray-800 rounded p-3">
     <div class="text-xs text-gray-500 uppercase">errors</div>
@@ -29,12 +53,13 @@
 <section class="mb-8">
   <h3 class="text-lg font-semibold mb-2">Finding breakdown</h3>
   {% if finding_summary %}
-  <table class="text-xs w-full max-w-2xl">
+  <table class="text-xs w-full max-w-3xl">
     <thead class="text-gray-500">
       <tr>
         <th class="text-left px-2 py-1">severity</th>
         <th class="text-left px-2 py-1">type</th>
         <th class="text-right px-2 py-1">count</th>
+        <th class="text-left px-2 py-1">action</th>
       </tr>
     </thead>
     <tbody>
@@ -43,6 +68,14 @@
         <td class="px-2 py-0.5 {% if row.severity == 'error' %}text-red-400{% else %}text-yellow-400{% endif %}">{{ row.severity }}</td>
         <td class="px-2 py-0.5 font-mono">{{ row.type }}</td>
         <td class="px-2 py-0.5 text-right">{{ row.count }}</td>
+        <td class="px-2 py-0.5">
+          {% set fix = quick_fixes.get(row.type) %}
+          {% if fix %}
+            <a href="{{ fix[0] }}" class="text-indigo-400 hover:underline">{{ fix[1] }}</a>
+          {% else %}
+            <span class="text-gray-600">—</span>
+          {% endif %}
+        </td>
       </tr>
       {% endfor %}
     </tbody>

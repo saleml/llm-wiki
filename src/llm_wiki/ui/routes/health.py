@@ -4,8 +4,8 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Form, Request
+from fastapi.responses import JSONResponse, RedirectResponse
 
 from ...frontmatter import load_page
 from ...indexing import inspect_vault
@@ -70,6 +70,7 @@ def health_home(request: Request):
             "low_coverage": low_cov,
             "inspection": inspection,
             "recommendations": recommendations,
+            "quick_fixes": FINDING_QUICK_FIXES,
         },
     )
 
@@ -82,3 +83,83 @@ def health_graph(request: Request) -> JSONResponse:
     raw = export_graph(vault, "json")
     # export_graph already returns a JSON string; re-parse for the endpoint.
     return JSONResponse(content=json.loads(raw))
+
+
+# Mapping from finding-type to a route + label that fixes / addresses it.
+FINDING_QUICK_FIXES: dict[str, tuple[str, str]] = {
+    "duplicate_id": ("/review", "Open Review → Dedupe"),
+    "duplicate_title": ("/review", "Open Review → Dedupe"),
+    "missing_section": ("/review", "Run Structural Review"),
+    "unresolved_link": ("/review", "Open Review → Dangling links"),
+    "untyped_tags": ("/tags", "Open Tags"),
+    "invalid_coverage": ("/tags", "Inspect tags"),
+    "low_coverage_stale": ("/health", "Mark sources stale →"),
+    "missing_metadata": ("/ingest", "Open Ingest"),
+}
+
+
+@router.post("/health/fix-all-dangling")
+def health_fix_all_dangling(request: Request):
+    """One-click create stubs for every unresolved wikilink target."""
+
+    from ...links import fix_dangling
+
+    vault = request.app.state.vault
+    result = fix_dangling(vault, create_stubs=True, stub_dir="stubs")
+    request.app.state.last_health_action = {
+        "op": "fix-all-dangling",
+        "stubs_created": result["stubs_created_count"],
+    }
+    return RedirectResponse(url="/health", status_code=303)
+
+
+@router.post("/health/mark-stale-as-low")
+def health_mark_stale(request: Request):
+    """Set `coverage: low` on every page that `ingest stale` flags."""
+
+    from ...frontmatter import load_page
+
+    vault = request.app.state.vault
+    stale = find_stale_pages(vault)
+    touched = 0
+    for entry in stale.get("stale", []):
+        target = vault / entry["page"]
+        if not target.exists():
+            continue
+        try:
+            page = load_page(target)
+        except Exception:  # noqa: BLE001
+            continue
+        if str(page.metadata.get("coverage") or "").lower() != "low":
+            page.metadata["coverage"] = "low"
+            page.write()
+            touched += 1
+    request.app.state.last_health_action = {
+        "op": "mark-stale-as-low",
+        "marked": touched,
+    }
+    return RedirectResponse(url="/health", status_code=303)
+
+
+@router.post("/health/run-structural")
+def health_run_structural(request: Request):
+    """Run structural-review apply (with friendly git-init guard)."""
+
+    from ...review import run_review
+
+    vault = request.app.state.vault
+    try:
+        result = run_review(vault, apply_changes=True)
+        request.app.state.last_health_action = {
+            "op": "structural-review",
+            "actions": len(result.get("applied_actions") or []),
+        }
+    except RuntimeError as exc:
+        templates = request.app.state.templates
+        return templates.TemplateResponse(
+            request,
+            "errors/review_blocked.html",
+            {"reason": str(exc), "vault": str(vault)},
+            status_code=503,
+        )
+    return RedirectResponse(url="/health", status_code=303)

@@ -69,6 +69,7 @@ def create_app(vault: Path, client_factory=None) -> FastAPI:
     app.state.last_tag_result = None
     app.state.last_review_result = None
     app.state.last_organize_result = None
+    app.state.last_health_action = None
     return app
 
 
