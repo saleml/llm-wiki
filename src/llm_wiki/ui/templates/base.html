@@ -19,5 +19,55 @@
     {% block content %}{% endblock %}
   </main>
 </div>
+
+<!-- Global hover-preview popover. Filled by JS on hover over .page-hover -->
+<div id="page-hover-preview"
+     class="fixed bg-gray-950 border border-indigo-700/40 rounded p-3 max-w-md max-h-96 overflow-auto shadow-xl z-50 pointer-events-none transition-opacity duration-100 opacity-0"
+     style="display:none"></div>
+<script>
+(function () {
+  const popup = document.getElementById('page-hover-preview');
+  const cache = new Map();
+  let activeTarget = null;
+  async function show(target, ev) {
+    activeTarget = target;
+    const path = target.dataset.pagePath;
+    if (!path) return;
+    if (!cache.has(path)) {
+      try {
+        const r = await fetch('/api/page-preview?path=' + encodeURIComponent(path));
+        cache.set(path, r.ok ? await r.text() : '<p class="text-red-300">preview unavailable</p>');
+      } catch { cache.set(path, '<p class="text-red-300">preview failed</p>'); }
+    }
+    if (activeTarget !== target) return; // user moved away
+    popup.innerHTML = cache.get(path);
+    popup.style.display = 'block';
+    requestAnimationFrame(() => popup.style.opacity = '1');
+    position(ev);
+  }
+  function position(ev) {
+    const x = Math.min(ev.clientX + 16, window.innerWidth - 480);
+    const y = Math.min(ev.clientY + 16, window.innerHeight - 380);
+    popup.style.left = x + 'px';
+    popup.style.top = y + 'px';
+  }
+  function hide() {
+    activeTarget = null;
+    popup.style.opacity = '0';
+    setTimeout(() => { if (popup.style.opacity === '0') popup.style.display = 'none'; }, 120);
+  }
+  document.body.addEventListener('mouseover', (e) => {
+    const target = e.target.closest('.page-hover');
+    if (target) show(target, e);
+  });
+  document.body.addEventListener('mousemove', (e) => {
+    if (popup.style.display === 'block') position(e);
+  });
+  document.body.addEventListener('mouseout', (e) => {
+    const target = e.target.closest('.page-hover');
+    if (target && !e.relatedTarget?.closest('.page-hover')) hide();
+  });
+})();
+</script>
 </body>
 </html>

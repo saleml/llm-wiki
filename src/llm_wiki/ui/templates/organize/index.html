@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/page_link.html" import page_ref %}
 {% block title %}Reorganize · llm-wiki{% endblock %}
 {% block content %}
 <h2 class="text-2xl font-semibold mb-6">Reorganize</h2>
@@ -99,7 +100,7 @@
           <td class="px-2 py-0.5">
             <input type="checkbox" name="src" value="{{ page.path }}" class="row-select">
           </td>
-          <td class="px-2 py-0.5">{{ page.path }}</td>
+          <td class="px-2 py-0.5">{{ page_ref(page.path) }}</td>
           <td class="px-2 py-0.5 text-gray-400">{{ page.id }}</td>
           <td class="px-2 py-0.5 text-gray-300">{{ page.title }}</td>
           <td class="px-2 py-0.5 text-gray-500">{{ page.tags | join(', ') }}</td>

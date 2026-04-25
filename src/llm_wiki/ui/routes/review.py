@@ -83,8 +83,27 @@ def review_git_init(request: Request):
     return RedirectResponse(url="/review", status_code=303)
 
 
+@router.post("/review/dedupe-preview")
+def review_dedupe_preview(request: Request, threshold: str = Form("0.9")):
+    """Render the bulk-dedupe checklist (preselect groups ≥ threshold)."""
+
+    vault = request.app.state.vault
+    try:
+        t = max(0.0, min(1.0, float(threshold)))
+    except ValueError:
+        t = 0.9
+    report = find_duplicate_groups(vault, threshold=t)
+    return request.app.state.templates.TemplateResponse(
+        request,
+        "review/dedupe_preview.html",
+        {"report": report, "threshold": t},
+    )
+
+
 @router.post("/review/dedupe")
 def review_dedupe(request: Request, threshold: str = Form("0.9")):
+    """Legacy direct-apply (kept for the CLI path / scripted callers)."""
+
     vault = request.app.state.vault
     try:
         t = max(0.0, min(1.0, float(threshold)))
@@ -96,6 +115,59 @@ def review_dedupe(request: Request, threshold: str = Form("0.9")):
         "threshold": t,
         "deleted": len(result.get("deleted", [])),
         "aliased": len(result.get("aliased", [])),
+    }
+    return RedirectResponse(url="/review", status_code=303)
+
+
+@router.post("/review/dedupe-apply")
+async def review_dedupe_apply(request: Request):
+    """Apply only the user-checked groups from the bulk preview form.
+
+    For each checked group: pick the keeper (alphabetical first member),
+    delete the rest, alias their ids on the keeper.
+    """
+
+    from ...frontmatter import load_page
+
+    vault = request.app.state.vault
+    form = await request.form()
+    selected_titles = {str(v) for k, v in form.multi_items() if k == "group"}
+    if not selected_titles:
+        return RedirectResponse(url="/review", status_code=303)
+    report = find_duplicate_groups(vault, threshold=0.0)
+    deleted = 0
+    aliased = 0
+    for group in report.get("groups", []):
+        title_lower = str(group["title"]).lower() if group["title"] else ""
+        if title_lower not in selected_titles:
+            continue
+        members = [vault / m for m in group["members"]]
+        keeper = members[0]
+        keeper_page = load_page(keeper)
+        keeper_aliases = keeper_page.metadata.get("aliases") or []
+        if not isinstance(keeper_aliases, list):
+            keeper_aliases = [keeper_aliases]
+        dirty = False
+        for other in members[1:]:
+            try:
+                other_page = load_page(other)
+            except Exception:  # noqa: BLE001
+                continue
+            other_id = str(other_page.metadata.get("id") or "").strip()
+            if other_id and other_id not in [str(a) for a in keeper_aliases]:
+                keeper_aliases.append(other_id)
+                aliased += 1
+                dirty = True
+            other.unlink()
+            deleted += 1
+        if dirty:
+            keeper_page.metadata["aliases"] = keeper_aliases
+            keeper_page.write()
+    request.app.state.last_review_result = {
+        "op": "dedupe-bulk",
+        "groups_applied": len(selected_titles),
+        "deleted": deleted,
+        "aliased": aliased,
     }
     return RedirectResponse(url="/review", status_code=303)
 

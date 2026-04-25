@@ -61,3 +61,39 @@ def browse(request: Request, path: str = ""):
             "home": str(Path.home()),
         },
     )
+
+
+@router.get("/api/page-preview")
+def page_preview(request: Request, path: str):
+    """Hover-preview popover for a vault-relative path (or alias)."""
+
+    from ...frontmatter import load_page
+
+    vault: Path = request.app.state.vault
+    raw = path.strip()
+    target = (vault / raw).resolve()
+    try:
+        target.relative_to(vault.resolve())
+    except ValueError:
+        raise HTTPException(status_code=400, detail="path escapes vault")
+    if not target.is_file():
+        return request.app.state.templates.TemplateResponse(
+            request,
+            "_page_preview.html",
+            {"path": raw, "missing": True, "page": None, "body_preview": ""},
+        )
+    try:
+        page = load_page(target)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=500, detail=f"could not read page: {exc}")
+    body_preview = " ".join(page.body.split())[:600]
+    return request.app.state.templates.TemplateResponse(
+        request,
+        "_page_preview.html",
+        {
+            "path": raw,
+            "missing": False,
+            "page": page,
+            "body_preview": body_preview,
+        },
+    )

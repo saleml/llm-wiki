@@ -62,6 +62,53 @@ def test_review_dedupe_button_merges_pair(seeded_vault: Path) -> None:
     assert any("page" in str(alias) for alias in keeper.metadata.get("aliases", []))
 
 
+def test_review_dedupe_preview_renders_checklist(seeded_vault: Path) -> None:
+    client = TestClient(create_app(seeded_vault))
+    response = client.post("/review/dedupe-preview", data={"threshold": "0.9"})
+    assert response.status_code == 200
+    assert "Apply selected merges" in response.text
+    # Each member is rendered with the page-hover link.
+    assert 'class="page-hover' in response.text
+    assert 'data-page-path="page.md"' in response.text
+
+
+def test_review_dedupe_apply_runs_only_selected_groups(seeded_vault: Path) -> None:
+    client = TestClient(create_app(seeded_vault))
+    # Submit with the duplicate-title group's lower-cased title.
+    response = client.post(
+        "/review/dedupe-apply",
+        data={"group": ["paper"]},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    pages = sorted(p.name for p in seeded_vault.glob("page*.md"))
+    assert len(pages) == 1
+
+
+def test_review_dedupe_apply_skips_unselected(seeded_vault: Path) -> None:
+    client = TestClient(create_app(seeded_vault))
+    # Submit with NO groups selected → no mutation.
+    response = client.post(
+        "/review/dedupe-apply",
+        data={"group": []},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    # Both pages remain.
+    pages = sorted(p.name for p in seeded_vault.glob("page*.md"))
+    assert len(pages) == 2
+
+
+def test_page_preview_endpoint(seeded_vault: Path) -> None:
+    client = TestClient(create_app(seeded_vault))
+    r = client.get("/api/page-preview?path=page.md")
+    assert r.status_code == 200
+    assert "Paper" in r.text  # title from frontmatter
+    r = client.get("/api/page-preview?path=does-not-exist.md")
+    assert r.status_code == 200
+    assert "not found" in r.text
+
+
 def test_review_dangling_create_all_stubs(seeded_vault: Path) -> None:
     client = TestClient(create_app(seeded_vault))
     client.post(

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/page_link.html" import page_ref %}
 {% block title %}Review · llm-wiki{% endblock %}
 {% block content %}
 <h2 class="text-2xl font-semibold mb-6">Review &amp; dedupe</h2>
@@ -32,19 +33,20 @@
     </div>
   </form>
 
-  <form method="post" action="/review/dedupe" class="bg-gray-900 border border-gray-800 rounded-lg p-4 flex items-center justify-between">
+  <form method="post" action="/review/dedupe-preview" class="bg-gray-900 border border-gray-800 rounded-lg p-4 flex items-center justify-between">
     <div>
       <h3 class="text-sm font-semibold">Dedupe near-duplicates</h3>
       <p class="text-[11px] text-gray-500 max-w-sm">
-        Find same-title pages with high body similarity. Keep one per group,
-        delete the rest, alias their ids on the keeper.
+        Find same-title pages with high body similarity. Preview groups with
+        per-row checkboxes (preselected ≥ threshold), then Apply only the ones
+        you confirm.
       </p>
     </div>
     <div class="flex flex-col gap-1">
       <input name="threshold" type="number" step="0.05" min="0.5" max="1" value="0.9"
              class="bg-gray-950 border border-gray-700 rounded px-2 py-1 text-xs w-20">
       <button class="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 rounded text-xs">
-        Run apply
+        Preview groups →
       </button>
     </div>
   </form>
@@ -103,7 +105,7 @@
       </div>
       <ul class="mt-2 font-mono text-[11px] space-y-0.5 text-gray-400">
         {% for member in group.members %}
-        <li>{{ member }}</li>
+        <li>{{ page_ref(member) }}</li>
         {% endfor %}
       </ul>
     </div>
@@ -170,7 +172,7 @@
         {{ entry.reason }}
       </span>
       <span class="text-gray-500">·</span>
-      {{ entry.page }}
+      {{ page_ref(entry.page) }}
       <span class="text-gray-500">←</span>
       {{ entry.source }}
     </li>
