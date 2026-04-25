@@ -17,6 +17,7 @@ from .links import (
     resolve_page,
 )
 from .migrate import migrate_notion
+from .migrate_raw import migrate_notion_raw
 from .review import apply_duplicate_fixes, find_duplicate_groups, run_review
 from .validation import validate_vault
 from .vault import init_vault, resolve_page_arg, vault_info
@@ -311,7 +312,14 @@ def migrate() -> None:
     """One-shot migration helpers."""
 
 
-@migrate.command("notion")
+@migrate.command(
+    "notion-preprocessed",
+    help=(
+        "Migrate a Notion export that has already been preprocessed (slugified "
+        "filenames + per-page YAML frontmatter). Use `notion-raw` for a fresh "
+        "export straight out of Notion."
+    ),
+)
 @click.option("--apply/--no-apply", default=False, help="Write changes (default is dry-run).")
 @click.option(
     "--include-orphans/--no-include-orphans",
@@ -339,7 +347,7 @@ def migrate() -> None:
     help="Body-similarity threshold used by --dedupe.",
 )
 @click.pass_obj
-def migrate_notion_cmd(
+def migrate_notion_preprocessed_cmd(
     app: AppContext,
     apply: bool,
     include_orphans: bool,
@@ -355,6 +363,78 @@ def migrate_notion_cmd(
             prefix_by_folder=prefix_by_folder,
             dedupe=dedupe,
             dedupe_threshold=dedupe_threshold,
+        )
+    )
+
+
+# Back-compat alias so the original `migrate notion` call site keeps working.
+migrate.add_command(migrate_notion_preprocessed_cmd, name="notion")
+
+
+@migrate.command("notion-raw")
+@click.option(
+    "--source",
+    "source_root",
+    type=click.Path(path_type=Path, file_okay=False, exists=True),
+    required=True,
+    help="Path to the unzipped Notion export directory.",
+)
+@click.option("--apply/--no-apply", default=False, help="Write canonical pages (default is dry-run).")
+@click.option(
+    "--limit",
+    type=int,
+    default=None,
+    help="Process at most N source files (useful for previews and iteration).",
+)
+@click.option(
+    "--model",
+    default=None,
+    help="Anthropic model id override (default: claude-haiku-4-5-20251001).",
+)
+@click.option(
+    "--resume/--no-resume",
+    default=True,
+    help="Resume from .llm-wiki/notion_state.json if present (default: on).",
+)
+@click.option(
+    "--exclude",
+    "excludes",
+    multiple=True,
+    metavar="GLOB",
+    help="Skip source paths matching this glob (relative to --source). "
+    "Repeat for multiple patterns, e.g. --exclude 'MAIN HQ/*' --exclude 'Untitled*.md'.",
+)
+@click.option(
+    "--rewrite",
+    is_flag=True,
+    default=False,
+    help="Before applying, delete previously written canonical pages and clear "
+    "their `output_path` records. Useful for re-flowing the vault after a "
+    "body-composition fix without re-spending LLM tokens.",
+)
+@click.pass_obj
+def migrate_notion_raw_cmd(
+    app: AppContext,
+    source_root: Path,
+    apply: bool,
+    limit: int | None,
+    model: str | None,
+    resume: bool,
+    excludes: tuple[str, ...],
+    rewrite: bool,
+) -> None:
+    """Migrate a raw Notion 'Markdown & CSV' export into the vault."""
+
+    emit(
+        migrate_notion_raw(
+            vault=app.existing_vault(),
+            source_root=source_root,
+            apply_changes=apply,
+            limit=limit,
+            model=model,
+            resume=resume,
+            exclude_patterns=list(excludes),
+            rewrite=rewrite,
         )
     )
 

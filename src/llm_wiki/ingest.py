@@ -11,8 +11,12 @@ from typing import Any, Callable
 from .shell import which
 from .vault import append_log, unique_source_path
 
-SUPPORTED_SUFFIXES = {".md", ".txt", ".tex", ".pdf", ".html", ".htm"}
+SUPPORTED_SUFFIXES = {
+    ".md", ".txt", ".tex", ".pdf", ".html", ".htm",
+    ".pptx", ".key", ".xlsx", ".docx", ".odt",
+}
 EXTRACTED_SUFFIXES = {".tex", ".pdf", ".html", ".htm"}
+COPY_ONLY_SUFFIXES = {".pptx", ".key", ".xlsx", ".docx", ".odt"}
 
 
 def find_stale_pages(vault: Path) -> dict[str, Any]:
@@ -113,6 +117,13 @@ def ingest_paths(vault: Path, paths: list[Path]) -> dict[str, Any]:
             extracted_path.write_text(extracted, encoding="utf-8")
             record["extracted_text_path"] = str(extracted_path.relative_to(vault))
             record["preview"] = excerpt(extracted)
+        elif suffix in COPY_ONLY_SUFFIXES:
+            size = source.stat().st_size
+            record["copy_only"] = True
+            record["preview"] = (
+                f"[binary document: {suffix.lstrip('.').upper()}, {size} bytes] "
+                f"— stored at {record['stored_path']} for reference; no text extracted."
+            )
         else:
             text = source.read_text(encoding="utf-8", errors="ignore")
             record["preview"] = excerpt(text)

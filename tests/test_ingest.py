@@ -106,6 +106,24 @@ def test_ingest_stale_detects_modified_and_missing(tmp_path: Path) -> None:
     assert payload["stale"][0]["reason"] == "missing"
 
 
+def test_ingest_office_doc_copy_only(tmp_path: Path) -> None:
+    runner = CliRunner()
+    runner.invoke(main, ["--vault", str(tmp_path), "vault", "init"])
+    pptx = tmp_path / "slides.pptx"
+    # A realistic PPTX is a zip; for this test any non-empty bytes suffice.
+    pptx.write_bytes(b"PK\x03\x04" + b"\x00" * 50)
+    result = runner.invoke(main, ["--vault", str(tmp_path), "ingest", "add", str(pptx)])
+    assert result.exit_code == 0
+    payload = json.loads(result.output)
+    record = payload["ingested"][0]
+    assert record["source_type"] == "pptx"
+    assert record["copy_only"] is True
+    assert "PPTX" in record["preview"]
+    # File was stored under _sources, no .extracted.txt sibling.
+    assert (tmp_path / record["stored_path"]).exists()
+    assert "extracted_text_path" not in record
+
+
 def test_ingest_stale_reports_unverifiable_without_hashes(tmp_path: Path) -> None:
     runner = CliRunner()
     runner.invoke(main, ["--vault", str(tmp_path), "vault", "init"])

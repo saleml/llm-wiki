@@ -80,8 +80,9 @@ def test_migrate_notion_dry_run_reports_actions(tmp_path: Path) -> None:
 
     assert payload["dry_run"] is True
     assert payload["migrated_count"] == 3
-    assert payload["skipped_no_frontmatter_count"] == 1
-    assert any("raw-subpage.md" in entry for entry in payload["skipped_no_frontmatter"])
+    # assets/ is now reserved (treated like _sources/ and _notes/), so
+    # files dropped there are no longer canonical and not counted.
+    assert payload["skipped_no_frontmatter_count"] == 0
 
     by_path = {entry["path"]: entry["actions"] for entry in payload["migrated"]}
     assert set(by_path["bayesian-gflownets.md"]) == {"add_id", "add_title", "populate_summary"}
@@ -249,9 +250,12 @@ def test_migrate_notion_dedupe_flag_merges_and_disambiguates(tmp_path: Path) -> 
 
 def test_migrate_notion_include_orphans_inherits_parent_tags(tmp_path: Path) -> None:
     setup_vault(tmp_path)
-    # Rename the assets subpage to match the parent-slug pattern we use at scale.
+    # The fixture seeded a subpage in assets/, but assets/ is now reserved.
+    # Move the orphan into a regular subfolder so the migrate walker finds it.
     (tmp_path / "assets" / "raw-subpage.md").unlink()
-    orphan_path = tmp_path / "assets" / "bayesian-gflownets__Follow_up_note_abc123.md"
+    orphan_dir = tmp_path / "subpages"
+    orphan_dir.mkdir(exist_ok=True)
+    orphan_path = orphan_dir / "bayesian-gflownets__Follow_up_note_abc123.md"
     orphan_path.write_text(
         "# Follow-up note\n\nMore details about the parent concept.\n",
         encoding="utf-8",
