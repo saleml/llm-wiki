@@ -135,7 +135,8 @@ def test_tags_suggest_merges_renders_groups(tmp_path: Path) -> None:
         data={"prefix": "topic", "target_count": "1"},
     )
     assert response.status_code == 200
-    assert "Apply this merge" in response.text
+    # Bulk form (one submit for every checked group).
+    assert "Apply selected merges" in response.text
     assert "topic/rl" in response.text
     assert "reinforcement" in response.text
 
@@ -183,7 +184,7 @@ def test_tags_suggest_merges_recovers_json_in_prose(tmp_path: Path) -> None:
         data={"prefix": "topic", "target_count": "1"},
     )
     assert response.status_code == 200
-    assert "Apply this merge" in response.text
+    assert "Apply selected merges" in response.text
 
 
 def test_tags_apply_merges_bulk(tmp_path: Path) -> None:
