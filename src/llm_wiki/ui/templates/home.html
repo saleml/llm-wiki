@@ -49,21 +49,27 @@
 <section class="mb-8">
   <div class="flex items-baseline gap-2 mb-1">
     <h3 class="text-lg font-semibold">Coverage</h3>
-    <span class="text-xs text-gray-500">· how complete each page is</span>
+    <span class="text-xs text-gray-500">· how finished each page is</span>
   </div>
-  <p class="text-xs text-gray-400 mb-3 max-w-3xl">
-    Per-page rating (frontmatter field <code class="text-gray-300">coverage</code>):
-    <span class="text-emerald-300">high</span> = comprehensive, multi-section, with examples or sources;
-    <span class="text-yellow-300">med</span> = solid summary but limited depth;
-    <span class="text-red-300">low</span> = thin / skeletal — flag for revisit;
-    <span class="text-gray-300">unknown</span> = not yet rated.
-    Use it to prioritize which pages the agent should fill in next. The validator warns on
-    <code>low</code> pages whose <code>updated_at</code> is older than ~30 days.
+  <p class="text-xs text-gray-300 mb-3 max-w-3xl leading-relaxed">
+    Each page in your wiki carries a label saying how done it is.
+    <span class="text-emerald-300 font-semibold">high</span> = you'd be happy to send it to a colleague —
+    explains the topic, gives details/examples, links to sources.
+    <span class="text-red-300 font-semibold">low</span> = a stub: a heading and a sentence or two, a
+    placeholder you jotted down so you wouldn't forget.
+    <span class="text-yellow-300 font-semibold">med</span> = somewhere between the two.
+    <span class="text-gray-300 font-semibold">unknown</span> = nothing has scored it yet.
+  </p>
+  <p class="text-xs text-gray-400 mb-3 max-w-3xl leading-relaxed">
+    Why it matters: when you (or Claude) sit down to flesh out the wiki, you want to work on the
+    <span class="text-red-300">low</span> pages, not rewrite the <span class="text-emerald-300">high</span> ones.
+    The label is what makes that triage one click instead of skimming 700 files.
     {% set _all_unknown = (stats.coverage | length == 1 and stats.coverage.get('unknown')) %}
     {% if _all_unknown %}
     <span class="text-yellow-300 block mt-2">
-      Every page is <code>unknown</code> — open <a class="underline" href="/health">/health</a> and click
-      <strong>Rate coverage</strong> to populate this with one batched LLM pass (~$0.20 for ~700 pages).
+      Every page is currently <code>unknown</code>. To get real labels, open
+      <a class="underline" href="/health">/health</a> and click <strong>Rate coverage</strong> —
+      Claude scores all pages in one batched pass (≈ $0.20 for ~700 pages).
     </span>
     {% endif %}
   </p>
