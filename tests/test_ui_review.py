@@ -81,3 +81,32 @@ def test_review_dangling_stub_one(seeded_vault: Path) -> None:
         follow_redirects=False,
     )
     assert (seeded_vault / "stubs" / "some-missing-page.md").exists()
+
+
+def test_review_structural_apply_renders_friendly_error_when_no_git(
+    seeded_vault: Path,
+) -> None:
+    # seeded_vault is NOT a git repo; structural --apply must be blocked
+    # with a 503 + friendly page rather than crashing the server.
+    client = TestClient(create_app(seeded_vault))
+    response = client.post(
+        "/review/structural", data={"mode": "apply"}, follow_redirects=False
+    )
+    assert response.status_code == 503
+    assert "git repository" in response.text
+
+
+def test_review_git_init_makes_vault_a_repo(seeded_vault: Path) -> None:
+    import subprocess
+
+    client = TestClient(create_app(seeded_vault))
+    response = client.post("/review/git-init", follow_redirects=False)
+    assert response.status_code == 303
+    assert (seeded_vault / ".git").exists()
+    log = subprocess.run(
+        ["git", "-C", str(seeded_vault), "log", "--oneline"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "initial vault snapshot" in log.stdout

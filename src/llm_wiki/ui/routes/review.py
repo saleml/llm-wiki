@@ -37,10 +37,19 @@ def review_home(request: Request):
 @router.post("/review/structural")
 def review_structural(request: Request, mode: str = Form("dry-run")):
     vault = request.app.state.vault
-    if mode == "apply":
-        result = run_review(vault, apply_changes=True)
-    else:
-        result = run_review(vault, apply_changes=False, dry_run=True)
+    try:
+        if mode == "apply":
+            result = run_review(vault, apply_changes=True)
+        else:
+            result = run_review(vault, apply_changes=False, dry_run=True)
+    except RuntimeError as exc:
+        templates = request.app.state.templates
+        return templates.TemplateResponse(
+            request,
+            "errors/review_blocked.html",
+            {"reason": str(exc), "vault": str(vault)},
+            status_code=503,
+        )
     request.app.state.last_review_result = {
         "op": "structural",
         "mode": mode,
@@ -48,6 +57,29 @@ def review_structural(request: Request, mode: str = Form("dry-run")):
             result.get("applied_actions") or result.get("would_apply_actions") or []
         ),
     }
+    return RedirectResponse(url="/review", status_code=303)
+
+
+@router.post("/review/git-init")
+def review_git_init(request: Request):
+    """One-click `git init` + initial commit on the vault."""
+
+    import subprocess
+
+    vault = str(request.app.state.vault)
+    try:
+        subprocess.run(["git", "init", "-q"], cwd=vault, check=True)
+        subprocess.run(["git", "add", "-A"], cwd=vault, check=True)
+        subprocess.run(
+            ["git", "commit", "-q", "-m", "initial vault snapshot"], cwd=vault, check=True
+        )
+        request.app.state.last_review_result = {"op": "git-init", "ok": True}
+    except subprocess.CalledProcessError as exc:
+        request.app.state.last_review_result = {
+            "op": "git-init",
+            "ok": False,
+            "error": str(exc),
+        }
     return RedirectResponse(url="/review", status_code=303)
 
 
