@@ -132,9 +132,19 @@ _LEADING_H1_RE = __import__("re").compile(r"^\s*# (?!#)[^\n]*\n+")
 
 
 def _strip_leading_h1(body: str) -> str:
-    """Drop the first '# title' line (and following blank lines) if present."""
+    """Drop every consecutive leading `# title` line (and trailing blanks).
 
-    return _LEADING_H1_RE.sub("", body.lstrip("\n"), count=1)
+    Notion sometimes exports a page whose body starts with the title H1
+    written *twice*. Stripping just one would still leave a duplicate
+    next to the title we prepend ourselves.
+    """
+
+    out = body.lstrip("\n")
+    while True:
+        new = _LEADING_H1_RE.sub("", out, count=1)
+        if new == out:
+            return out
+        out = new.lstrip("\n")
 
 
 def _compose_page_body(suggestion: Suggestion, body: str) -> str:
@@ -207,6 +217,7 @@ def _page_metadata(
     source_rel: str,
     csv_rel: str | None,
     target_id: str,
+    parent_id: str | None = None,
 ) -> dict[str, Any]:
     meta: dict[str, Any] = {
         "id": target_id,
@@ -214,6 +225,11 @@ def _page_metadata(
         "tags": list(suggestion.tags),
         "updated_at": datetime.now().strftime("%Y-%m-%d"),
     }
+    if parent_id:
+        parent_tag = f"parent/{parent_id}"
+        if parent_tag not in meta["tags"]:
+            meta["tags"].append(parent_tag)
+        meta["parent"] = parent_id
     if suggestion.description:
         meta["description"] = suggestion.description
     meta["notion_path"] = notion_path
@@ -222,6 +238,34 @@ def _page_metadata(
         origins.append(csv_rel)
     meta["source_origin"] = origins
     return meta
+
+
+def _build_parent_map(
+    source_root: Path, all_files: list[Path]
+) -> dict[Path, Path]:
+    """For each markdown source, find the sibling .md whose stem matches
+    its enclosing folder's name (Notion's "parent" relationship).
+    Returns ``{child.resolve(): parent.resolve()}`` for every child that
+    has a sibling parent file.
+    """
+
+    parents: dict[Path, Path] = {}
+    for f in all_files:
+        folder = f.parent
+        folder_clean = strip_notion_ids(folder.name)
+        if not folder_clean:
+            continue
+        try:
+            siblings = list(folder.parent.glob("*.md"))
+        except OSError:
+            continue
+        for sibling in siblings:
+            if sibling.resolve() == f.resolve():
+                continue
+            if strip_notion_ids(sibling.stem) == folder_clean:
+                parents[f.resolve()] = sibling.resolve()
+                break
+    return parents
 
 
 def migrate_notion_raw(
@@ -252,11 +296,6 @@ def migrate_notion_raw(
     assets_dir = vault / "assets"
     taxonomy = taxonomy or load_taxonomy(vault)
 
-    if client is None:
-        from .llm import build_anthropic_client
-
-        client = build_anthropic_client()
-
     state = load_state(vault) if resume else {"version": STATE_VERSION, "plan": {}, "records": {}}
     plan: dict[str, dict[str, Any]] = state.get("plan", {})
     records: dict[str, dict[str, Any]] = state.get("records", {})
@@ -271,6 +310,17 @@ def migrate_notion_raw(
             return any(fnmatch.fnmatch(rel, pat) for pat in exclude_patterns)
 
         all_files = [p for p in all_files if not _excluded(p)]
+
+    # Defer building the Anthropic client until pass 1 actually needs one.
+    # On a fully-planned resume this means pass 2 can run with no API key.
+    needs_client = any(
+        str(p.relative_to(source_root)) not in plan for p in all_files
+    )
+    if client is None and needs_client:
+        from .llm import build_anthropic_client
+
+        client = build_anthropic_client()
+
     new_plans = 0
     for source in all_files:
         source_key = str(source.relative_to(source_root))
@@ -391,6 +441,7 @@ def migrate_notion_raw(
     # ── Pass 2: write (only on --apply) ────────────────────────────────────
     standalone_assets: list[dict[str, str]] = []
     if apply_changes:
+        parent_map = _build_parent_map(source_root, all_files)
         for source_key, entry in plan.items():
             if entry.get("skipped"):
                 continue
@@ -455,12 +506,17 @@ def migrate_notion_raw(
                 source_root=source_root,
             )
 
+            parent_source = parent_map.get(source.resolve())
+            parent_id = (
+                id_map.get(parent_source) if parent_source is not None else None
+            )
             metadata = _page_metadata(
                 notion_path=entry["notion_path"],
                 suggestion=suggestion,
                 source_rel=source_key,
                 csv_rel=entry.get("csv_attached"),
                 target_id=target_id,
+                parent_id=parent_id,
             )
             body_text = _compose_page_body(suggestion, rewritten)
             target_path = unique_path(vault / f"{target_id}.md")

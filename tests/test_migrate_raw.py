@@ -381,6 +381,86 @@ def test_migrate_notion_raw_skips_empty_untitled_stub(tmp_path: Path) -> None:
     assert client.calls == []
 
 
+def test_migrate_notion_raw_adds_parent_tag_for_children(tmp_path: Path) -> None:
+    """Each child page gets a `parent/<parent-id>` tag + `parent:` field
+    pointing at its Notion-folder parent."""
+
+    vault = _init_vault(tmp_path)
+    src = tmp_path / "export"
+    src.mkdir()
+    (src / "Misc 03b274fee1914c0588444ea1da7da999").mkdir()
+    (src / "Misc 03b274fee1914c0588444ea1da7da999.md").write_text(
+        "# Misc\n\n[Blitz](Misc%2003b274fee1914c0588444ea1da7da999/Blitz%205b9c5b88416141c1ab524d40ce21441c.md)\n",
+        encoding="utf-8",
+    )
+    (src / "Misc 03b274fee1914c0588444ea1da7da999" / "Blitz 5b9c5b88416141c1ab524d40ce21441c.md").write_text(
+        "# Blitz\n\nReal child content.\n",
+        encoding="utf-8",
+    )
+
+    def _builder(_):
+        return json.dumps({
+            "filename": "blitz",
+            "title": "Blitz",
+            "description": "",
+            "summary": "",
+            "tags": ["topic/test"],
+        })
+
+    client = _StubClient(_builder)
+    migrate_notion_raw(
+        vault=vault, source_root=src, apply_changes=True, client=client
+    )
+
+    blitz = load_page(vault / "blitz.md")
+    assert "parent/misc" in blitz.metadata["tags"]
+    assert blitz.metadata.get("parent") == "misc"
+
+
+def test_migrate_notion_raw_pass2_resume_works_without_client(tmp_path: Path) -> None:
+    """A fully-planned vault can be re-applied without an Anthropic client.
+
+    This guards the lazy-client construction: callers that only want to
+    re-run pass 2 (e.g. after a tweak to the body composer) shouldn't need
+    ANTHROPIC_API_KEY in the environment.
+    """
+
+    vault = _init_vault(tmp_path)
+    src = tmp_path / "export"
+    src.mkdir()
+    (src / "p.md").write_text("# P\n\nbody\n", encoding="utf-8")
+
+    # First run: planning + apply with the stub client.
+    client = _StubClient(_suggest_builder({}))
+    migrate_notion_raw(
+        vault=vault, source_root=src, apply_changes=True, client=client
+    )
+
+    # Clear written outputs so pass 2 has to redo them.
+    state_path = vault / ".llm-wiki" / "notion_state.json"
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    for k in state["records"]:
+        state["records"][k].pop("output_path", None)
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    written_dir = vault / "p.md"
+    if written_dir.exists():
+        written_dir.unlink()
+
+    # Re-run with NO client and no env key — should still write the page.
+    import os
+
+    saved = os.environ.pop("ANTHROPIC_API_KEY", None)
+    try:
+        result = migrate_notion_raw(
+            vault=vault, source_root=src, apply_changes=True, client=None
+        )
+    finally:
+        if saved is not None:
+            os.environ["ANTHROPIC_API_KEY"] = saved
+    assert result["processed_count"] >= 1
+    assert (vault / "generated-title.md").exists() or (vault / "p.md").exists()
+
+
 def test_migrate_notion_raw_does_not_emit_duplicate_h1(tmp_path: Path) -> None:
     """Ensure pass 2 strips the leading '# Title' from the original body
     so the canonical page doesn't end up with two H1 lines (the

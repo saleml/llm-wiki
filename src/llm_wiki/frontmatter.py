@@ -11,6 +11,7 @@ METADATA_ORDER = [
     "id",
     "title",
     "tags",
+    "parent",
     "aliases",
     "updated_at",
     "source_paths",
