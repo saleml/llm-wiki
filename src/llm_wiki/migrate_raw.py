@@ -25,7 +25,7 @@ from typing import Any, Callable
 
 from .frontmatter import render_markdown
 from .llm import Suggestion, TaxonomyHint, load_taxonomy, suggest_page
-from .notion import (
+from .importing import (
     attach_database_csv,
     classify_page,
     collect_unreferenced_assets,
