@@ -5,7 +5,9 @@ from pathlib import Path
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import RedirectResponse
 
+from ...ai_suggest import suggest_organization
 from ...organize import create_folder, folder_summary, move_by_tag, move_pages
+from ...tags import tag_distribution
 
 
 router = APIRouter()
@@ -47,4 +49,54 @@ def organize_move_by_tag(
     vault = request.app.state.vault
     result = move_by_tag(vault, tag.strip(), dst_folder.strip())
     request.app.state.last_organize_result = {"op": "move-by-tag", **result}
+    return RedirectResponse(url="/organize", status_code=303)
+
+
+@router.post("/organize/suggest")
+def organize_suggest(
+    request: Request, target_folders: str = Form("12")
+):
+    """Ask Claude for a folder reorganization plan."""
+
+    from .ingest import _llm_or_error_page
+
+    vault = request.app.state.vault
+    templates = request.app.state.templates
+    client, err = _llm_or_error_page(request)
+    if err is not None:
+        return err
+    try:
+        target = max(1, int(target_folders))
+    except ValueError:
+        target = 12
+    summary = folder_summary(vault)
+    dist = tag_distribution(vault)
+    actions = suggest_organization(
+        client,
+        folder_summary=summary,
+        tag_distribution=dist,
+        target_folders=target,
+    )
+    return templates.TemplateResponse(
+        request,
+        "organize/_suggestions.html",
+        {"actions": actions, "target": target},
+    )
+
+
+@router.post("/organize/apply-action")
+def organize_apply_action(
+    request: Request,
+    kind: str = Form(...),
+    folder: str = Form(""),
+    tag: str = Form(""),
+):
+    vault = request.app.state.vault
+    if kind == "create-folder":
+        result = create_folder(vault, folder.strip())
+    elif kind == "move-tagged":
+        result = move_by_tag(vault, tag.strip(), folder.strip())
+    else:
+        result = {"ok": False, "reason": f"unknown kind: {kind}"}
+    request.app.state.last_organize_result = {"op": f"ai-{kind}", **result}
     return RedirectResponse(url="/organize", status_code=303)

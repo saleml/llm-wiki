@@ -1,0 +1,32 @@
+{% if actions %}
+<div class="mt-4 bg-gray-900 border border-emerald-700/40 rounded p-4">
+  <p class="text-sm text-gray-300 mb-3">
+    Claude proposes <strong>{{ actions | length }}</strong> action{{ '' if actions|length == 1 else 's' }}
+    to reach ≤ {{ target }} top-level folders.
+  </p>
+  <div class="space-y-2">
+    {% for a in actions %}
+    <div class="bg-gray-950 border border-gray-800 rounded p-3 text-xs flex items-center gap-3 flex-wrap">
+      <span class="px-2 py-0.5 rounded bg-indigo-900/60 text-indigo-200 font-mono">{{ a.kind }}</span>
+      {% if a.kind == "create-folder" %}
+        <span>create <code>{{ a.folder }}/</code></span>
+      {% elif a.kind == "move-tagged" %}
+        <span>move all <code>{{ a.tag }}</code> → <code>{{ a.folder }}/</code></span>
+      {% endif %}
+      {% if a.reason %}<span class="text-gray-500 flex-1">{{ a.reason }}</span>{% endif %}
+      <form method="post" action="/organize/apply-action" class="ml-auto">
+        <input type="hidden" name="kind" value="{{ a.kind }}">
+        <input type="hidden" name="folder" value="{{ a.folder or '' }}">
+        <input type="hidden" name="tag" value="{{ a.tag or '' }}">
+        <button class="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 rounded text-xs">Apply</button>
+      </form>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% else %}
+<div class="mt-4 bg-gray-900 border border-gray-800 rounded p-4 text-sm text-gray-400">
+  Claude didn't propose any actions — current organization may already
+  satisfy the target.
+</div>
+{% endif %}

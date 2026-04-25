@@ -9,6 +9,31 @@
 </div>
 {% endif %}
 
+<section class="mb-8 bg-gray-900 border border-emerald-700/40 rounded-lg p-5">
+  <h3 class="text-base font-semibold mb-2 text-emerald-300">Ask Claude for a reorganization plan</h3>
+  <p class="text-xs text-gray-400 mb-3">
+    Claude looks at the tag distribution + a sample of pages and proposes
+    folder creation + tag-based moves. Each action is reviewable individually.
+  </p>
+  <form hx-post="/organize/suggest"
+        hx-target="#org-suggestions"
+        hx-swap="innerHTML"
+        hx-indicator="#org-spinner"
+        class="flex items-end gap-3">
+    <label class="text-xs">
+      <span class="block text-gray-400 mb-1">target ≤ N folders</span>
+      <input name="target_folders" type="number" value="12" min="2" max="60"
+             class="bg-gray-950 border border-gray-700 rounded px-2 py-1 text-xs font-mono w-20">
+    </label>
+    <button class="px-3 py-1 bg-emerald-700 hover:bg-emerald-600 rounded text-xs">
+      Suggest plan
+    </button>
+    <span id="org-spinner" class="htmx-indicator text-xs text-gray-500">asking Claude…</span>
+  </form>
+  <div id="org-suggestions"></div>
+  <style>.htmx-indicator{opacity:0;transition:opacity .2s}.htmx-request .htmx-indicator{opacity:1}</style>
+</section>
+
 <section class="grid grid-cols-2 gap-4 mb-8">
   <div class="bg-gray-900 border border-gray-800 rounded-lg p-4">
     <h3 class="text-sm font-semibold mb-2">Create a folder</h3>

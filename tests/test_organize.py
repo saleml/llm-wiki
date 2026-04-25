@@ -90,3 +90,56 @@ def test_organize_ui_move_by_tag_posts(vault: Path) -> None:
     assert r.status_code == 303
     assert (vault / "rl" / "a.md").exists()
     assert (vault / "rl" / "b.md").exists()
+
+
+def _stub_factory(payload: dict) -> object:
+    import json
+    from types import SimpleNamespace
+
+    class _Resp:
+        def __init__(self, t): self.content = [SimpleNamespace(text=t)]
+
+    class _Client:
+        def __init__(self):
+            self.calls = []
+            self.messages = SimpleNamespace(create=self._create)
+        def _create(self, **kw):
+            self.calls.append(kw)
+            return _Resp(json.dumps(payload))
+
+    return lambda: _Client()
+
+
+def test_organize_suggest_renders_actions(vault: Path) -> None:
+    factory = _stub_factory({
+        "actions": [
+            {"kind": "create-folder", "folder": "rl", "reason": "RL pages"},
+            {"kind": "move-tagged", "tag": "topic/rl", "folder": "rl", "reason": "consolidate"},
+        ]
+    })
+    client = TestClient(create_app(vault, client_factory=factory))
+    r = client.post("/organize/suggest", data={"target_folders": "5"})
+    assert r.status_code == 200
+    assert "create <code>rl/" in r.text
+    assert "topic/rl" in r.text
+    assert "Apply" in r.text
+
+
+def test_organize_apply_action_creates_folder_and_moves(vault: Path) -> None:
+    client = TestClient(create_app(vault))
+    # Create folder
+    r1 = client.post(
+        "/organize/apply-action",
+        data={"kind": "create-folder", "folder": "rl", "tag": ""},
+        follow_redirects=False,
+    )
+    assert r1.status_code == 303
+    assert (vault / "rl").is_dir()
+    # Move pages by tag
+    r2 = client.post(
+        "/organize/apply-action",
+        data={"kind": "move-tagged", "tag": "topic/rl", "folder": "rl"},
+        follow_redirects=False,
+    )
+    assert r2.status_code == 303
+    assert (vault / "rl" / "a.md").exists()
