@@ -37,6 +37,7 @@ def create_app(vault: Path, client_factory=None) -> FastAPI:
     """
 
     from .jobs import JobRegistry
+    from .routes.browse import router as browse_router
     from .routes.health import router as health_router
     from .routes.home import router as home_router
     from .routes.ingest import router as ingest_router
@@ -57,6 +58,7 @@ def create_app(vault: Path, client_factory=None) -> FastAPI:
     app.state.client_factory = client_factory
     app.state.jobs = JobRegistry()
 
+    app.include_router(browse_router)
     app.include_router(home_router)
     app.include_router(ingest_router)
     app.include_router(notion_router)

@@ -13,23 +13,42 @@
 
 <div class="bg-gray-900 border border-gray-800 rounded-lg p-5 max-w-3xl space-y-4">
   <div>
-    <label class="block text-sm font-medium mb-1">Unzipped export path</label>
-    <input
-      type="text"
-      name="source"
-      id="source-input"
-      class="w-full bg-gray-950 border border-gray-700 rounded px-3 py-2 text-sm font-mono"
-      placeholder="/Users/you/Downloads/notion_export"
-      hx-post="/notion/detect"
-      hx-trigger="change delay:400ms"
-      hx-target="#detect-result"
-      hx-swap="innerHTML"
-      hx-include="this">
+    <label class="block text-sm font-medium mb-1">Unzipped export folder</label>
+    <div class="flex gap-2">
+      <input
+        type="text"
+        name="source"
+        id="source-input"
+        class="flex-1 bg-gray-950 border border-gray-700 rounded px-3 py-2 text-sm font-mono"
+        placeholder="click Browse to pick a folder"
+        hx-post="/notion/detect"
+        hx-trigger="change delay:400ms"
+        hx-target="#detect-result"
+        hx-swap="innerHTML"
+        hx-include="this">
+      <button type="button"
+              class="px-3 py-2 bg-gray-800 hover:bg-gray-700 rounded text-sm"
+              onclick="document.getElementById('browser-wrap').style.display = (document.getElementById('browser-wrap').style.display === 'block' ? 'none' : 'block')">
+        Browse…
+      </button>
+    </div>
+  </div>
+
+  <div id="browser-wrap" style="display:none;">
+    <div id="browser-frame" hx-get="/api/browse" hx-trigger="load" hx-swap="innerHTML"></div>
+    <script>
+      window.addEventListener('llm-wiki:pick-folder', function (e) {
+        var s = document.getElementById('source-input');
+        s.value = e.detail;
+        s.dispatchEvent(new Event('change', {bubbles: true}));
+        document.getElementById('browser-wrap').style.display = 'none';
+      });
+    </script>
   </div>
 
   <div id="detect-result" class="text-xs text-gray-500">
-    Paste an absolute path above; llm-wiki will check whether it looks like a
-    Notion export before starting.
+    Browse to (or paste) an absolute path above; llm-wiki will check
+    whether it looks like a Notion export before starting.
   </div>
 
   <form method="post" action="/notion/start" class="flex items-center gap-3">

@@ -11,11 +11,27 @@
 <form method="post" action="/ingest" class="space-y-4 bg-gray-900 border border-gray-800 rounded-lg p-5 max-w-3xl">
   <div>
     <label class="block text-sm font-medium mb-1">Source folder</label>
-    <input name="source" type="text"
-           placeholder="/absolute/path/to/folder"
-           class="w-full bg-gray-950 border border-gray-700 rounded px-3 py-2 text-sm font-mono"
-           required>
-    <p class="text-xs text-gray-500 mt-1">Absolute path. Nested subdirectories are walked.</p>
+    <div class="flex gap-2">
+      <input name="source" id="source-input" type="text"
+             placeholder="click Browse to pick a folder"
+             class="flex-1 bg-gray-950 border border-gray-700 rounded px-3 py-2 text-sm font-mono"
+             required>
+      <button type="button"
+              class="px-3 py-2 bg-gray-800 hover:bg-gray-700 rounded text-sm"
+              onclick="document.getElementById('browser-wrap').style.display = (document.getElementById('browser-wrap').style.display === 'block' ? 'none' : 'block')">
+        Browse…
+      </button>
+    </div>
+    <p class="text-xs text-gray-500 mt-1">Nested subdirectories are walked.</p>
+    <div id="browser-wrap" class="mt-3" style="display:none;">
+      <div id="browser-frame" hx-get="/api/browse" hx-trigger="load" hx-swap="innerHTML"></div>
+      <script>
+        window.addEventListener('llm-wiki:pick-folder', function (e) {
+          document.getElementById('source-input').value = e.detail;
+          document.getElementById('browser-wrap').style.display = 'none';
+        });
+      </script>
+    </div>
   </div>
 
   <div>
