@@ -425,8 +425,13 @@ def migrate_notion_raw(
                 continue
 
             raw_body = source.read_text(encoding="utf-8", errors="ignore")
-            classification = classify_page(raw_body)
-            merged_body, _ = attach_database_csv(classification.content, source)
+            # Pass 2 writes the page from the *full* body, not the
+            # nav-stripped classifier output. Stripping was only useful as
+            # an LLM-context optimization in pass 1; for the written page
+            # we want to keep every parent→child markdown link so the link
+            # rewriter can turn it into a [[wikilink]] (and Obsidian's
+            # backlinks pane lights up for the child).
+            merged_body, _ = attach_database_csv(raw_body, source)
 
             rewritten, copied = inline_assets_into_vault(
                 merged_body,

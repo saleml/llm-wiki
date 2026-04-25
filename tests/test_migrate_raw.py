@@ -381,6 +381,73 @@ def test_migrate_notion_raw_skips_empty_untitled_stub(tmp_path: Path) -> None:
     assert client.calls == []
 
 
+def test_migrate_notion_raw_preserves_child_wikilinks_on_mixed_index(
+    tmp_path: Path,
+) -> None:
+    """A `mixed-index` parent (nav links + prose) must keep its child
+    wikilinks in the written body so Obsidian shows backlinks on the
+    children.  Earlier versions stripped the nav links before writing,
+    leaving children with zero inbound references.
+    """
+
+    vault = _init_vault(tmp_path)
+    src = tmp_path / "export"
+    src.mkdir()
+    (src / "Active 2b272ea4086380f68217c321f16145ee").mkdir()
+
+    # Parent page: nav links + a real prose section. classify_page should
+    # tag this `mixed-index`.
+    parent = src / "Active 2b272ea4086380f68217c321f16145ee.md"
+    parent.write_text(
+        "# Active\n\n"
+        "[Alpha](Active%202b272ea4086380f68217c321f16145ee/Alpha%20aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.md)\n\n"
+        "[Beta](Active%202b272ea4086380f68217c321f16145ee/Beta%20bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.md)\n\n"
+        "## Dormant Projects\n\n"
+        "Some real content explaining dormant work — at least one\n"
+        "non-nav line is required for mixed-index classification.\n",
+        encoding="utf-8",
+    )
+    (src / "Active 2b272ea4086380f68217c321f16145ee" / "Alpha aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.md").write_text(
+        "# Alpha\n\nReal content for Alpha.\n", encoding="utf-8"
+    )
+    (src / "Active 2b272ea4086380f68217c321f16145ee" / "Beta bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.md").write_text(
+        "# Beta\n\nReal content for Beta.\n", encoding="utf-8"
+    )
+
+    def _builder(kwargs):
+        prompt = kwargs["messages"][0]["content"]
+        if "Active" in prompt and "Dormant" in prompt:
+            return json.dumps({
+                "filename": "active",
+                "title": "Active",
+                "description": "active hub",
+                "summary": "summary of active",
+                "tags": ["topic/x"],
+            })
+        if "Alpha" in prompt:
+            return json.dumps({
+                "filename": "alpha", "title": "Alpha",
+                "description": "", "summary": "", "tags": [],
+            })
+        return json.dumps({
+            "filename": "beta", "title": "Beta",
+            "description": "", "summary": "", "tags": [],
+        })
+
+    client = _StubClient(_builder)
+    migrate_notion_raw(
+        vault=vault, source_root=src, apply_changes=True, client=client
+    )
+
+    parent_body = (vault / "active.md").read_text(encoding="utf-8")
+    # Both children must appear as wikilinks in the migrated parent body
+    # (so their Obsidian backlinks pane shows the parent).
+    assert "[[alpha|Alpha]]" in parent_body or "[[alpha]]" in parent_body
+    assert "[[beta|Beta]]" in parent_body or "[[beta]]" in parent_body
+    # The prose section is preserved too.
+    assert "Dormant Projects" in parent_body
+
+
 def test_migrate_notion_raw_persists_plan_across_runs(tmp_path: Path) -> None:
     """Plan pass's LLM work is not repeated on a subsequent dry-run."""
 
